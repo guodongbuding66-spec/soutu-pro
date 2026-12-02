@@ -47,3 +47,12 @@ test('scene mode decodes a real locally generated video into batch frames',async
  await expect(page.locator('#videoFrameStatus')).toContainText('场景候选帧',{timeout:45000});expect(await page.locator('.batch-row').count()).toBeGreaterThanOrEqual(2);
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 });
+
+test('local semantic reranking uses computed feature cosine rather than provider rank',async({page})=>{
+ await page.route('**/api/image-search',r=>r.fulfill({json:r.request().method()==='GET'?{enabled:true}:{enabled:true,items:[{title:'Unrelated',link:'https://example.com/a',image:'https://example.com/a.png'},{title:'Similar',link:'https://example.com/b',image:'https://example.com/b.png'}]}}));
+ await page.goto(base);const png=await coordinateFixture(page,80,60);
+ await page.locator('#fileInput').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await expect(page.locator('#imageAggregateBtn')).toBeEnabled();
+ await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/test.png';window.SOUTU_V9_EMBEDDING=async url=>url.endsWith('/a.png')?[0,1]:[1,0]});
+ await page.locator('#imageAggregateBtn').click();await page.locator('#visualAiRank').click();
+ await expect(page.locator('#visualSort')).toHaveValue('semantic');await expect(page.locator('.image-result-card').first()).toContainText('Similar');await expect(page.locator('.image-result-card').first()).toContainText('AI 特征 1.000');
+});

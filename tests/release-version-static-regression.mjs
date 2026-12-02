@@ -48,3 +48,14 @@ console.log(`Release/deployment regression passed for ${version}`);
 // Replacement strings must preserve dollar signs in embedded JavaScript.
 assert(standalone.includes(publicApp),'standalone must preserve app source verbatim, including $$ selector helpers');
 for(const [i,match] of [...standalone.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].entries())new vm.Script(match[1],{filename:`standalone-script-${i}.js`});
+
+const zip=fs.readFileSync('public/extension/soutu-pro-extension.zip');
+let pos=0,names=[];
+while(zip.readUInt32LE(pos)===0x04034b50){
+ const len=zip.readUInt32LE(pos+18),nameLen=zip.readUInt16LE(pos+26),extra=zip.readUInt16LE(pos+28),name=zip.subarray(pos+30,pos+30+nameLen).toString(),start=pos+30+nameLen+extra;
+ assert.deepEqual(zip.subarray(start,start+len),fs.readFileSync('extension/'+name));names.push(name);pos=start+len;
+}
+assert.deepEqual(names,['manifest.json','background.js','collector.js','popup.html','popup.js','capture.html','capture.js']);
+assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
+assert(publicHtml.includes('soutu-pro-extension.zip'),'extension download link missing');
+console.log('Extension distributable ZIP regression passed');

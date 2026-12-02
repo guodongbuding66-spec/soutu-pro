@@ -265,3 +265,5 @@ html:has(#imageStage.cropping){scroll-padding-top:12px}
 .search-workspace .switch-track,.search-workspace .switch-track i{pointer-events:none}
 
 .project-original-opt{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}.archive-result{flex-basis:100%;overflow-wrap:anywhere}.visual-provenance button{font-size:10px;min-height:26px}.project-actions{flex-wrap:wrap}.batch-video-controls label{display:flex;align-items:center;gap:5px}
+
+.extension-install-panel{grid-column:1/-1;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel-subtle);font-size:12px}.extension-install-panel h3{font-size:14px;margin:0 0 6px}.extension-install-panel p{color:var(--muted);margin:0 0 8px;overflow-wrap:anywhere}.extension-install-panel small{display:block;color:var(--muted);margin-top:8px}

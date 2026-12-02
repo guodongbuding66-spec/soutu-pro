@@ -53,6 +53,20 @@ for (const file of files) {
   else fs.copyFileSync(path.resolve(file),target);
 }
 
+// Package only distributable MV3 runtime assets, using a deterministic ZIP (stored).
+function crc32(bytes){let crc=0xffffffff;for(const n of bytes){crc^=n;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}return (crc^0xffffffff)>>>0}
+function zipExtension(){
+ const names=['manifest.json','background.js','collector.js','popup.html','popup.js','capture.html','capture.js'];
+ const chunks=[],central=[];let offset=0,centralSize=0;
+ for(const filename of names){const name=Buffer.from(filename),data=fs.readFileSync(path.resolve('extension',filename)),crc=crc32(data);
+  const head=Buffer.alloc(30);head.writeUInt32LE(0x04034b50,0);head.writeUInt16LE(20,4);head.writeUInt16LE(0x800,6);head.writeUInt16LE(33,12);head.writeUInt32LE(crc,14);head.writeUInt32LE(data.length,18);head.writeUInt32LE(data.length,22);head.writeUInt16LE(name.length,26);chunks.push(head,name,data);
+  const dir=Buffer.alloc(46);dir.writeUInt32LE(0x02014b50,0);dir.writeUInt16LE(20,4);dir.writeUInt16LE(20,6);dir.writeUInt16LE(0x800,8);dir.writeUInt16LE(33,14);dir.writeUInt32LE(crc,16);dir.writeUInt32LE(data.length,20);dir.writeUInt32LE(data.length,24);dir.writeUInt16LE(name.length,28);dir.writeUInt32LE(offset,42);central.push(dir,name);offset+=head.length+name.length+data.length;centralSize+=dir.length+name.length;
+ }
+ const end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(names.length,8);end.writeUInt16LE(names.length,10);end.writeUInt32LE(centralSize,12);end.writeUInt32LE(offset,16);
+ fs.mkdirSync(path.join(outDir,'extension'),{recursive:true});fs.writeFileSync(path.join(outDir,'extension','soutu-pro-extension.zip'),Buffer.concat([...chunks,...central,end]));
+}
+zipExtension();
+
 const releaseIndex=normalizeReleaseIndex(sourceIndex);
 const releaseApp=normalizeRuntimeVersion('app.js',read('app.js'));
 const releaseV9=normalizeRuntimeVersion('v9.js',read('v9.js'));
