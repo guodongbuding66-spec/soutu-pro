@@ -4,7 +4,7 @@ function domainOf(link) {
   try { return new URL(link).hostname.replace(/^www\./, ''); } catch { return 'Supplier'; }
 }
 function json(res, status, body) {
-  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=900');
+  res.setHeader('Cache-Control', status===200&&body.enabled?'s-maxage=300, stale-while-revalidate=900':'no-store');
   return res.status(status).json(body);
 }
 

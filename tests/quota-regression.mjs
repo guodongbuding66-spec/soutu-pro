@@ -11,4 +11,5 @@ assert.equal((await reserveQuota('serpapi',cfg)).allowed,false);
 await assert.rejects(reserveQuota('serpapi',{...cfg,read:async()=>({count:-1,etag:'bad'})}));
 assert.deepEqual(supplierClues('OEM ODM manufacturer factory MOQ'),['OEM','ODM','制造商','工厂','MOQ']);
 assert.deepEqual(supplierClues('A product listing'),[]);
+assert.equal((await reserveQuota('upload',{read:async()=>({count:300,etag:'x'}),write:async()=>{throw Error('unexpected write')}})).allowed,false);
 console.log('Quota concurrency and supplier evidence regression passed');

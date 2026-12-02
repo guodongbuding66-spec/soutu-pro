@@ -59,7 +59,7 @@ function allowClient(req,now=Date.now()){
 // Fall back on explicit quota exhaustion only; do not silently spend two calls on empty matches or ambiguous failures.
 export default async function handler(req,res){
   const active=providers();
-  if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250}});
+  if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250},applicationMonthlyBudget:{'Scrape.do':90,'SerpApi':220},budgetPeriod:'UTC calendar month'});
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
   let imageUrl;

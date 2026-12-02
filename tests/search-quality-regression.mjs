@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import {JSDOM} from 'jsdom';
 import mediaHandler,{meaningfulQuery,matchesQuery} from '../api/media-search.js';
 import imageHandler,{validateImageUrl} from '../api/image-search.js';
-const originalFetch=globalThis.fetch,originalKey=process.env.SERPAPI_KEY,originalScrape=process.env.SCRAPEDO_TOKEN;
+const originalFetch=globalThis.fetch,originalKey=process.env.SERPAPI_KEY,originalScrape=process.env.SCRAPEDO_TOKEN,originalVercelEnv=process.env.VERCEL_ENV;
 const response=()=>({code:200,setHeader(){},status(n){this.code=n;return this},json(data){this.data=data;return this}});
 try{
+  delete process.env.VERCEL_ENV;
   delete process.env.SERPAPI_KEY;delete process.env.SCRAPEDO_TOKEN;
   let requests=[];
   globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,json:async()=>({results:[]})}};
@@ -55,4 +56,4 @@ try{
   const normalizeSource=fs.readFileSync('app.js','utf8').match(/function normalizeOcr\(text\)\{.*?\n/)[0],normalize=new Function(normalizeSource+';return normalizeOcr')();
   assert.deepEqual(normalize('ir 97, A)!\nA)!\n32 ay\nN? Way &~\nocr <- a NT'),[]);assert.deepEqual(normalize('ISUNOR SH-1234\n花园工具房'),['ISUNOR SH-1234','花园工具房']);
   dom.window.close();console.log('Search quality regression passed');
-}finally{globalThis.fetch=originalFetch;if(originalKey===undefined)delete process.env.SERPAPI_KEY;else process.env.SERPAPI_KEY=originalKey;if(originalScrape===undefined)delete process.env.SCRAPEDO_TOKEN;else process.env.SCRAPEDO_TOKEN=originalScrape}
+}finally{globalThis.fetch=originalFetch;if(originalKey===undefined)delete process.env.SERPAPI_KEY;else process.env.SERPAPI_KEY=originalKey;if(originalScrape===undefined)delete process.env.SCRAPEDO_TOKEN;else process.env.SCRAPEDO_TOKEN=originalScrape;if(originalVercelEnv===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=originalVercelEnv}
