@@ -1,5 +1,8 @@
 import {test,expect} from '@playwright/test';
 import fs from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 import {coordinateFixture} from './crop-helpers.mjs';
 test.use({serviceWorkers:'block',reducedMotion:'reduce'});
 const base='http://127.0.0.1:4173';
@@ -35,9 +38,12 @@ test('archive evidence remains distinct from first indexing date',async({page})=
 });
 test('scene mode decodes a real locally generated video into batch frames',async({page})=>{
  test.setTimeout(60000);await page.goto(base);
- const encoded=await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;const ctx=canvas.getContext('2d');const stream=canvas.captureStream(12);const recorder=new MediaRecorder(stream,{mimeType:'video/webm'}),chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};const done=new Promise(r=>recorder.onstop=r);recorder.start();for(const color of ['#000000','#ffffff','#ff0000']){for(let i=0;i<6;i++){ctx.fillStyle=color;ctx.fillRect(0,0,160,90);await new Promise(r=>setTimeout(r,100))}}recorder.stop();await done;stream.getTracks().forEach(t=>t.stop());return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(new Blob(chunks,{type:'video/webm'}))})});
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'soutu-video-')),file=path.join(dir,'scene.webm');
+ try{execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=black:s=160x90:r=12:d=1','-f','lavfi','-i','color=c=white:s=160x90:r=12:d=1','-f','lavfi','-i','color=c=red:s=160x90:r=12:d=1','-filter_complex','[0:v][1:v][2:v]concat=n=3:v=1:a=0[out]','-map','[out]','-c:v','libvpx','-pix_fmt','yuv420p',file]);
+ const encoded=(await fs.readFile(file)).toString('base64');
  await page.locator('[data-nav="batch"]').first().click();await page.locator('.batch-video-tools summary').click();
  await page.locator('#videoFrameMode').selectOption('scene');await page.locator('#videoFrameCount').selectOption('3');
  await page.locator('#videoFrameFile').setInputFiles({name:'scene.webm',mimeType:'video/webm',buffer:Buffer.from(encoded,'base64')});
  await expect(page.locator('#videoFrameStatus')).toContainText('场景候选帧',{timeout:45000});expect(await page.locator('.batch-row').count()).toBeGreaterThanOrEqual(2);
+ }finally{await fs.rm(dir,{recursive:true,force:true})}
 });
