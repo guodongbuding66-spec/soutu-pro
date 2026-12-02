@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "搜图 Pro",
-  "version": "2.1.0",
-  "description": "采集 Google/Bing/Yandex 搜图结果、商品参数和网页图片，并交给搜图 Pro 统一去重、比较与留证。",
+  "version": "3.0.0",
+  "description": "网页图片批量搜图、区域截图、搜索结果采集与商品证据管理",
   "permissions": [
     "contextMenus",
     "storage",
     "tabs",
     "activeTab",
     "scripting",
-    "downloads"
+    "downloads",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://*/*",

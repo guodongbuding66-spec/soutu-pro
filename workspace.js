@@ -31,7 +31,7 @@
   $('analyzeBtn').addEventListener('click',()=>{$('analysisDetails').open=true});
   const note=document.createElement('p');note.className='search-note';note.textContent='搜索引擎在新标签页打开。本地图片会创建短时链接；不支持直连的引擎需上传或粘贴图片。';
   const engineHeading=document.querySelector('.engine-heading'),searchBar=document.querySelector('.search-bar');
-  engineHeading.before(searchBar,note);
+  searchBar.after(note);
   engineHeading.querySelector('.section-actions').prepend($('engineExpandBtn'));
   const advanced=document.createElement('details');advanced.className='result-advanced-actions';
   advanced.innerHTML='<summary>更多分析与导出'+icon('plus')+'</summary><div class="advanced-action-list"></div>';
@@ -65,6 +65,7 @@
   function syncSource(){
     request++;controller?.abort();controller=null;imageItems=[];visualSelected.clear();resultProvider='';busy(false);
     const source=bridge()?.source?.();
+    $('sourceRailState').textContent=source?'已载入':'未载入';
     $('imageAggregateBtn').disabled=checking||!source||!configured;
     retry.hidden=configured||checking;retry.disabled=checking;
     $('imageAggregateBtn').innerHTML=icon('search')+(checking?'正在检测服务…':configured?'检索图片':serviceError?'服务检测失败':'站内检索未连接');
@@ -78,13 +79,15 @@
     try{const res=await fetch('/api/image-search',{cache:'no-store',signal:AbortSignal.timeout(8000)});const data=await res.json();if(id!==serviceRequest)return;configured=res.ok&&data.enabled===true;serviceProviders=Array.isArray(data.providers)?data.providers.filter(x=>['Scrape.do','SerpApi'].includes(x)):[];serviceError=!res.ok}catch{if(id!==serviceRequest)return;configured=false;serviceError=true}
     if(id===serviceRequest){checking=false;syncSource()}
   }
+  function safeVisualUrl(value){try{const u=new URL(value);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}}
+  let cachedVisual=null;
   function renderMatches(items){
     visualSelected.clear();
     if(!items.length){empty('没有找到图片匹配','可以裁剪主体、换一个引擎继续搜索；当前没有可展示的匹配结果。',true);return}
-    $('imageResults').innerHTML=`<p class="query-result-note">${items.length} 条视觉检索候选 · 相似图片不代表已确认原作者或同款</p><div class="visual-toolbar"><input id="visualFilter" type="search" aria-label="筛选视觉结果" placeholder="筛选标题、网站、来源"><button class="secondary-btn compact" id="visualSelectAll" type="button">选择可见结果</button><button class="secondary-btn compact" id="visualClearSelection" type="button">取消选择</button><button class="secondary-btn compact" id="visualExport" type="button">导出 JSON</button><button class="secondary-btn compact" id="saveImageMatches" type="button">送入调查中心</button><small id="visualSummary" role="status"></small></div><div class="image-result-grid" id="visualGrid"></div>`;
-    const filter=$('visualFilter'),grid=$('visualGrid');
+    $('imageResults').innerHTML=`<p class="query-result-note">${items.length} 条视觉检索候选 · 相似图片不代表已确认原作者或同款</p><div class="visual-toolbar"><input id="visualFilter" type="search" aria-label="筛选视觉结果" placeholder="筛选标题、网站、来源"><label class="visual-sort-label">排序<select id="visualSort"><option value="rank">搜索顺序</option><option value="resolution">已知分辨率优先</option><option value="source">来源 A–Z</option><option value="date">来源日期（已知优先）</option></select></label><div class="visual-layout-switch" role="group" aria-label="结果布局"><button type="button" data-visual-layout="grid" aria-pressed="true">网格</button><button type="button" data-visual-layout="masonry" aria-pressed="false">瀑布流</button><button type="button" data-visual-layout="list" aria-pressed="false">列表</button><button type="button" data-visual-layout="compare" aria-pressed="false">对比</button></div><button class="secondary-btn compact" id="visualSelectAll" type="button">选择可见结果</button><button class="secondary-btn compact" id="visualClearSelection" type="button">取消选择</button><button class="secondary-btn compact" id="visualExport" type="button">导出 JSON</button><button class="secondary-btn compact" id="saveImageMatches" type="button">送入调查中心</button><small id="visualSummary" role="status"></small></div><div class="image-result-grid" id="visualGrid"></div>`;
+    const filter=$('visualFilter'),grid=$('visualGrid'),sort=$('visualSort');let layout='grid';
     const host=x=>{try{return new URL(x.link).hostname}catch{return ''}};
-    const visible=()=>{const q=filter.value.trim().toLocaleLowerCase();return items.filter(x=>!q||[x.title,x.source,host(x)].some(v=>String(v||'').toLocaleLowerCase().includes(q)))};
+    const visible=()=>{const q=filter.value.trim().toLocaleLowerCase(),list=items.filter(x=>!q||[x.title,x.source,host(x)].some(v=>String(v||'').toLocaleLowerCase().includes(q)));if(sort.value==='resolution')list.sort((a,b)=>(Number(b.width)||0)*(Number(b.height)||0)-(Number(a.width)||0)*(Number(a.height)||0));if(sort.value==='source')list.sort((a,b)=>host(a).localeCompare(host(b)));if(sort.value==='date')list.sort((a,b)=>{const da=Date.parse(a.providerDate||''),db=Date.parse(b.providerDate||'');return (Number.isFinite(da)?da:Infinity)-(Number.isFinite(db)?db:Infinity)});return list};
     const chosen=()=>visualSelected.size?items.filter(x=>visualSelected.has(x.link)):visible();
     function update(){
       const list=visible(),hidden=[...visualSelected].filter(k=>!list.some(x=>x.link===k)).length;
@@ -92,16 +95,19 @@
       $('visualSelectAll').disabled=!list.length;
       $('visualClearSelection').disabled=!visualSelected.size;
       $('visualExport').disabled=$('saveImageMatches').disabled=!chosen().length;
-      grid.innerHTML=list.map(x=>`<article class="image-result-card ${visualSelected.has(x.link)?'visual-selected':''}"><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${x.thumbnail?`<img data-search-image src="${esc(x.thumbnail)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`:`<span class="image-load-failed">${icon('image')}没有缩略图，打开来源查看</span>`}</a><div class="image-result-body"><div class="image-match-type">Google Lens · 视觉候选${resultProvider?' · '+esc(resultProvider):''}</div><h3>${esc(x.title||'图片来源')}</h3><span>${esc(x.source||host(x))}</span><br><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">打开来源 ${icon('arrow-up-right')}</a><label class="visual-select"><input type="checkbox" data-visual-key="${esc(x.link)}" ${visualSelected.has(x.link)?'checked':''}>选择该结果</label></div></article>`).join('')||'<p class="visual-empty-filter">没有符合当前筛选条件的结果。</p>';
+      grid.dataset.layout=layout;const shown=layout==='compare'?list.filter(x=>visualSelected.has(x.link)).slice(0,4):list;
+      grid.innerHTML=shown.map(x=>`<article class="image-result-card ${visualSelected.has(x.link)?'visual-selected':''}"><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${x.thumbnail?`<img data-search-image src="${esc(x.thumbnail)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`:`<span class="image-load-failed">${icon('image')}没有缩略图，打开来源查看</span>`}</a><div class="image-result-body"><div class="image-match-type">Google Lens · 视觉候选${resultProvider?' · '+esc(resultProvider):''}</div><h3>${esc(x.title||'图片来源')}</h3><span>${esc(x.source||host(x))}${x.width&&x.height?' · '+esc(x.width)+' × '+esc(x.height):' · 尺寸未知'}</span><br><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">打开来源 ${icon('arrow-up-right')}</a>${x.image?` <a href="${esc(x.image)}" target="_blank" rel="noopener noreferrer">查看原尺寸候选图</a>`:''}<div class="visual-provenance"><span>${x.providerDate?'来源日期（待核实）：'+esc(x.providerDate):'首次收录时间未知'}</span><a href="${esc('https://web.archive.org/web/*/'+x.link)}" target="_blank" rel="noopener noreferrer">查网页存档</a></div><label class="visual-select"><input type="checkbox" data-visual-key="${esc(x.link)}" ${visualSelected.has(x.link)?'checked':''}>选择该结果</label></div></article>`) .join('')||'<p class="visual-empty-filter">'+(layout==='compare'?'请先在网格或列表中勾选要对比的候选。':'没有符合当前筛选条件的结果。')+'</p>';
+      if(layout==='compare'&&shown.length){const reference=document.createElement('article');reference.className='image-result-card visual-reference';const img=document.createElement('img');img.alt='当前搜索源图';img.src=bridge()?.activeUrl?.()||'';reference.append(img);const label=document.createElement('div');label.className='image-result-body';label.textContent='当前源图 · 与所选候选并排对比（最多 4 张）';reference.append(label);grid.prepend(reference)}
     }
-    filter.addEventListener('input',update);
+    filter.addEventListener('input',update);sort.addEventListener('change',update);
+    document.querySelectorAll('[data-visual-layout]').forEach(button=>button.addEventListener('click',()=>{layout=button.dataset.visualLayout;document.querySelectorAll('[data-visual-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));update()}));
     $('visualSelectAll').addEventListener('click',()=>{visible().forEach(x=>visualSelected.add(x.link));update()});
     $('visualClearSelection').addEventListener('click',()=>{visualSelected.clear();update()});
     grid.addEventListener('change',event=>{const input=event.target.closest('[data-visual-key]');if(!input)return;input.checked?visualSelected.add(input.dataset.visualKey):visualSelected.delete(input.dataset.visualKey);update()});
     $('visualExport').addEventListener('click',()=>{const list=chosen();const payload={kind:'visual-search-candidates',provider:'Google Lens',apiProvider:resultProvider||null,capturedAt:new Date().toISOString(),results:list};const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='soutu-visual-candidates.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
     $('saveImageMatches').addEventListener('click',()=>{
       const list=chosen();
-      window.SOUTU_V9_IMPORT?.({source:'Google Lens image search'+(resultProvider?' / '+resultProvider:''),capturedAt:Date.now(),results:list.map(x=>({title:x.title,url:x.link,image:x.image||x.thumbnail,thumbnail:x.thumbnail,source:x.source,engine:'Google Lens',width:x.width||0,height:x.height||0,captureState:'visual-search',scores:{}}))});
+      window.SOUTU_V9_IMPORT?.({source:'Google Lens image search'+(resultProvider?' / '+resultProvider:''),capturedAt:Date.now(),results:list.map(x=>({title:x.title,url:x.link,image:x.image||x.thumbnail,thumbnail:x.thumbnail,source:x.source,engine:'Google Lens',width:x.width||0,height:x.height||0,captureState:'visual-search',date:x.providerDate||'',capturedAt:Number.isFinite(Date.parse(x.observedAt||''))?Date.parse(x.observedAt):Date.now(),scores:{}}))});
       bridge()?.setView?.('research');
     });
     update();
@@ -109,6 +115,7 @@
   $('imageAggregateBtn').addEventListener('click',async()=>{
     if(!configured||!bridge()?.source?.())return;
     const token=++request,source=bridge().activeUrl();
+    if(!$('privacyMode').checked&&cachedVisual?.source===source&&Date.now()-cachedVisual.at<300000){resultProvider=cachedVisual.provider;imageItems=cachedVisual.items;renderMatches(imageItems);bridge()?.toast?.('已复用本次会话检索结果','五分钟内相同图片不重复调用 API。','ok');return}
     controller?.abort();controller=new AbortController();
     busy(true);
     const activeController=controller;
@@ -123,11 +130,27 @@
       if(token!==request||source!==bridge().activeUrl())return;
       if(!res.ok||!data.enabled)throw new Error(data.message||'视觉检索暂不可用，请稍后重试。');
       resultProvider=['Scrape.do','SerpApi'].includes(data.apiProvider)?data.apiProvider:'';
-      const seen=new Set();imageItems=(Array.isArray(data.items)?data.items:[]).filter(x=>{try{const url=new URL(x.link);if(!/^https?:$/.test(url.protocol)||url.username||url.password||seen.has(url.href))return false;seen.add(url.href);return true}catch{return false}}).map(x=>({...x,thumbnail:(()=>{try{const u=new URL(x.thumbnail);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}})()}));renderMatches(imageItems);
+      const seen=new Set();imageItems=(Array.isArray(data.items)?data.items:[]).filter(x=>{try{const url=new URL(x.link);if(!/^https?:$/.test(url.protocol)||url.username||url.password||seen.has(url.href))return false;seen.add(url.href);return true}catch{return false}}).map(x=>({...x,thumbnail:safeVisualUrl(x.thumbnail),image:safeVisualUrl(x.image)}));if(!$('privacyMode').checked)cachedVisual={source,at:Date.now(),provider:resultProvider,items:imageItems};renderMatches(imageItems);
     }catch(error){if(token===request)empty('本次视觉检索未完成',activeController.signal.aborted?'检索超时，请重试或切换搜索引擎。':error.message,true)}
     finally{clearTimeout(timer);if(token===request){controller=null;busy(false)}}
   });
-  window.addEventListener('soutu:source-changed',syncSource);
+  let crossAbort=null;
+  $('crossCancel').onclick=()=>crossAbort?.abort();
+  $('crossSearch').onclick=async()=>{
+    if(crossAbort)return;
+    const urls=[...new Set($('crossUrls').value.split(/\s+/).filter(Boolean))];
+    const status=$('crossStatus'),results=$('crossResults');
+    if(!configured){status.textContent='站内视觉服务尚未启用';return}
+    if(urls.length<2||urls.length>3){status.textContent='请提供 2–3 个不同的公开图片网址';return}
+    try{for(const raw of urls){const u=new URL(raw);if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.href.length>4096)throw Error()}}catch{status.textContent='图片地址无效';return}
+    if(!confirm('本次最多消耗 '+urls.length+' 次视觉检索额度，继续？'))return;
+    crossAbort=new AbortController();const signal=crossAbort.signal,merged=new Map();let complete=0,failed=0;
+    $('crossSearch').disabled=true;$('crossCancel').disabled=false;results.replaceChildren();
+    function paint(){const rows=[...merged.values()].sort((a,b)=>b.hits.size-a.hits.size);results.innerHTML=rows.map(x=>'<article class="cross-row"><span>'+x.hits.size+' / '+urls.length+' 张命中</span><a target="_blank" rel="noopener noreferrer" href="'+esc(x.link)+'">'+esc(x.title)+'</a><small>'+esc(x.source||'')+'</small></article>').join('')||'<p>尚无有效候选。</p>'}
+    try{for(const [i,imageUrl] of urls.entries()){if(signal.aborted)break;status.textContent='正在检索第 '+(i+1)+' / '+urls.length+' 张';try{const r=await fetch('/api/image-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imageUrl}),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])}),data=await r.json();if(!r.ok||!data.enabled){failed++;if(r.status===429)break;continue}complete++;for(const x of Array.isArray(data.items)?data.items:[]){let u;try{u=new URL(x.link);if(!/^https?:$/.test(u.protocol)||u.username||u.password)continue;u.hash=''}catch{continue}const k=u.href;if(!merged.has(k))merged.set(k,{link:k,title:x.title||k,source:x.source,hits:new Set()});merged.get(k).hits.add(i)}paint()}catch{if(signal.aborted)break;failed++}}}finally{status.textContent=(signal.aborted?'已停止':'已结束')+' · 成功 '+complete+' 张 · 失败 '+failed+' 张 · 合并 '+merged.size+' 条候选';paint();crossAbort=null;$('crossSearch').disabled=false;$('crossCancel').disabled=true}
+  };
+  $('privacyMode').addEventListener('change',()=>{if($('privacyMode').checked)cachedVisual=null});
+  window.addEventListener('soutu:source-changed',()=>{cachedVisual=null;syncSource()});
   window.addEventListener('soutu:analysis-changed',()=>{const input=$('keywordQuery');if(document.activeElement!==input)input.value=bridge()?.primaryQuery?.()||''});
   syncSource();checkService();
 })();

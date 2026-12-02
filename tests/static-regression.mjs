@@ -65,7 +65,10 @@ assert(html.includes('1–6 快速切换'),'preset shortcut copy is stale');
 
 assert(manifest.manifest_version===3,'extension must use Manifest V3');
 for(const p of ['scripting','activeTab','downloads']) assert(manifest.permissions.includes(p),`extension permission missing: ${p}`);
-assert(manifest.version.startsWith('2.'),'collector extension must be 2.x');
+assert(manifest.version.startsWith('3.'),'collector extension must be 3.x');
+assert(manifest.permissions.includes('clipboardWrite'),'region capture clipboard permission missing');
+assert(read('extension/capture.js').includes('canvas.onpointerdown'),'region capture selection missing');
+assert(extPopup.includes('batchImages='),'extension batch handoff missing');
 assert(extBg.includes("importScripts('collector.js')"),'collector not loaded in service worker');
 assert(collector.includes('function soutuCollectPage'),'collector function missing');
 assert(extBg.includes('soutu-pro.vercel.app')&&extPopup.includes('soutu-pro.vercel.app'),'extension still points at an old deployment');

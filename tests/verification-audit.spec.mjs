@@ -7,7 +7,7 @@ async function seed(page){
   await page.addInitScript(e=>{if(sessionStorage.getItem('audit-seeded'))return;sessionStorage.setItem('audit-seeded','1');localStorage.setItem('soutu-pro-v9-evidence',JSON.stringify([e]));localStorage.setItem('soutu-pro-v9-cases',JSON.stringify([{id:'audit-case',name:'Audit Case',evidence:[{...e,id:'case-copy'}],results:[],weights:{visual:.5,structure:.3,text:.2}}]));localStorage.setItem('soutu-pro-v9-view',JSON.stringify('evidence'))},evidence);
   await page.goto('http://127.0.0.1:4173/');await page.waitForFunction(()=>window.SOUTU_EVIDENCE_VERIFICATION&&window.SOUTU_VERIFICATION_AUDIT);await research(page);
 }
-async function research(page){await page.getByRole('button',{name:'研究',exact:true}).click();}
+async function research(page){await page.locator('header [data-nav="research"]').click();}
 async function open(page){await page.locator('[data-v9-mode="evidence"]').click();await page.locator('[data-open-verification]').click();await expect(page.locator('#evidenceVerificationModal')).toBeVisible();}
 async function save(page,reviewer,reason){await page.locator('#verificationReviewer').fill(reviewer);await page.locator('[data-review-reason]').fill(reason);await Promise.all([page.waitForNavigation(),page.locator('[data-verification-save]').click()]);await page.waitForFunction(()=>window.SOUTU_EVIDENCE_VERIFICATION);await research(page);}
 const stored=page=>page.evaluate(()=>({e:JSON.parse(localStorage.getItem('soutu-pro-v9-evidence'))[0],cases:JSON.parse(localStorage.getItem('soutu-pro-v9-cases'))}));

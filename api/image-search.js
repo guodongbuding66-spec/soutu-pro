@@ -1,3 +1,4 @@
+import {reserveProviderCall} from '../lib/search-quota.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
@@ -40,23 +41,35 @@ function normalize(rows,p){
     seen.add(link);
     const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
     const thumbnail=publicUrl(x.thumbnail)||full;
-    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label, ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
+    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label,observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
     if(items.length>=60)break;
   }
   return items;
+}
+// Best-effort per-instance limiter. Distributed quota enforcement requires an external atomic store.
+const clientWindows=new Map();
+function allowClient(req,now=Date.now()){
+  const raw=req.headers?.['x-vercel-forwarded-for'];if(typeof raw!=='string'||!raw.trim())return true;
+  const key=raw.split(',')[0].trim();if(!net.isIP(key))return true;
+  for(const [id,v] of clientWindows)if(now-v.start>=60000)clientWindows.delete(id);
+  if(clientWindows.size>=5000&&!clientWindows.has(key))return false;
+  const slot=clientWindows.get(key)||{start:now,count:0};if(slot.count>=6)return false;slot.count++;clientWindows.set(key,slot);return true;
 }
 // Missing configuration must never substitute text results for image matches.
 // Fall back on explicit quota exhaustion only; do not silently spend two calls on empty matches or ambiguous failures.
 export default async function handler(req,res){
   const active=providers();
-  if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250}});
+  if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250},applicationMonthlyBudget:{'Scrape.do':90,'SerpApi':220},budgetPeriod:'UTC calendar month'});
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
   let imageUrl;
   try{imageUrl=await validateImageUrl(req.body?.imageUrl)}catch{return send(res,400,{enabled:false,message:'请使用有效的公开图片链接。'})}
+  if(!allowClient(req)){res.setHeader('Retry-After','60');return send(res,429,{enabled:false,code:'LOCAL_RATE_LIMIT',message:'检索过于频繁，请等待一分钟后重试。'})}
   const signal=AbortSignal.timeout(20000);
   for(const p of active){
     try{
+      let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return send(res,503,{enabled:false,code:'QUOTA_STORE_UNAVAILABLE',message:'额度保护服务暂不可用，请使用外部搜索入口。'})}
+      if(!budget.allowed)continue;
       const response=await fetch(requestUrl(p,imageUrl),{signal,redirect:'error'});
       if(response.status===429)continue;
       if(!response.ok)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请检查配置或使用第三方引擎。'});

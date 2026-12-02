@@ -1,3 +1,4 @@
+import {reserveProviderCall} from '../lib/search-quota.js';
 import { issueSignedToken, presignUrl } from '@vercel/blob';
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -74,6 +75,8 @@ export default async function handler(req, res) {
       });
     }
 
+    let budget;try{budget=await reserveProviderCall('upload',req)}catch{return res.status(503).json({code:'UPLOAD_BUDGET_UNAVAILABLE',error:'Temporary upload budget unavailable'})}
+    if(!budget.allowed)return res.status(429).json({code:'UPLOAD_BUDGET_EXHAUSTED',error:'Monthly temporary image budget exhausted; use a public image URL or manual engine upload'})
     const expiresAt = Date.now() + ttl * 60_000;
     const pathname = `temp/${expiresAt}-${crypto.randomUUID()}`;
     const signed = await buildSignedUrls({ pathname, contentType, size: Math.max(size, 1), ttlMinutes: ttl, auth: cfg.auth });

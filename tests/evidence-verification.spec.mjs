@@ -12,7 +12,7 @@ const evidence=[
 const caseEvidence=evidence.map((e,i)=>({...e,id:`case-copy-${i}`}));
 
 async function enterResearch(page){
-  await page.getByRole('button',{name:'研究',exact:true}).click();
+  await page.locator('header [data-nav="research"]').click();
   await expect(page.locator('#researchHubView')).toBeVisible();
 }
 
