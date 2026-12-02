@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   browser-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,12 +21,12 @@ jobs:
           node-version: 22
       - name: Install app dependencies
         run: npm install
+      - name: Static checks
+        run: npm run check
       - name: Install Playwright test runner
         run: npm install --no-save @playwright/test@1.55.0
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Static checks
-        run: npm run check
       - name: Start static app
         run: |
           python3 -m http.server 4173 > /tmp/soutu-http.log 2>&1 &
