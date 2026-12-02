@@ -252,3 +252,5 @@
 
 /* Keep the pixel-selection surface clear of the fixed navigation on scroll and crop activation. */
 #imageStage,#previewImg{scroll-margin-top:90px;scroll-margin-bottom:16px}.source-card:has(#workbench:not(.hidden)){position:relative;overflow:visible;max-height:none}.source-card .image-stage{overflow-anchor:none}.source-card .crop-actions{overflow-anchor:none}
+
+.visual-provenance{display:flex;flex-wrap:wrap;gap:5px;justify-content:space-between;margin-top:6px;font-size:10px;color:var(--muted)}.visual-provenance a{font-size:11px}.semantic-clues{padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-subtle);font-size:12px;color:var(--muted)}.semantic-clues button{margin:5px 5px 0 0;white-space:normal;min-height:32px}.semantic-clues p{margin:4px 0}

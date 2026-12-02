@@ -41,7 +41,7 @@ function normalize(rows,p){
     seen.add(link);
     const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
     const thumbnail=publicUrl(x.thumbnail)||full;
-    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label, ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
+    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label,observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
     if(items.length>=60)break;
   }
   return items;
