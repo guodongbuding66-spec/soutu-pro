@@ -1,0 +1,23 @@
+import {test,expect} from '@playwright/test';
+test.use({serviceWorkers:'block'});
+test('batch task changes invalidate prepared links and clear queue',async({page})=>{
+ await page.goto('http://127.0.0.1:4173');
+ await page.locator('[data-nav="batch"]').first().click();
+ const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#333"/></svg>');
+ await page.locator('#batchInput').setInputFiles({name:'batch.svg',mimeType:'image/svg+xml',buffer:svg});
+ await expect(page.locator('.batch-row')).toHaveCount(1);
+ await page.locator('#runBatch').click();
+ await expect(page.locator('.batch-links')).toHaveCount(1);
+ await expect(page.locator('#batchSummary')).toContainText('已准备 1');
+ const preset=page.locator('[data-batch-preset]').first();
+ const original=await preset.inputValue();
+ await preset.selectOption(original==='source'?'product':'source');
+ await expect(page.locator('.batch-links')).toHaveCount(0);
+ await expect(page.locator('#batchSummary')).toContainText('待准备 1');
+ await page.locator('#runBatch').click();
+ await expect(page.locator('.batch-links')).toHaveCount(1);
+ page.once('dialog',d=>d.accept());
+ await page.locator('#clearBatch').click();
+ await expect(page.locator('.batch-row')).toHaveCount(0);
+ await expect(page.locator('#runBatch')).toBeDisabled();
+});
