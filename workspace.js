@@ -31,7 +31,7 @@
   $('analyzeBtn').addEventListener('click',()=>{$('analysisDetails').open=true});
   const note=document.createElement('p');note.className='search-note';note.textContent='搜索引擎在新标签页打开。本地图片会创建短时链接；不支持直连的引擎需上传或粘贴图片。';
   const engineHeading=document.querySelector('.engine-heading'),searchBar=document.querySelector('.search-bar');
-  engineHeading.before(searchBar,note);
+  searchBar.after(note);
   engineHeading.querySelector('.section-actions').prepend($('engineExpandBtn'));
   const advanced=document.createElement('details');advanced.className='result-advanced-actions';
   advanced.innerHTML='<summary>更多分析与导出'+icon('plus')+'</summary><div class="advanced-action-list"></div>';
@@ -65,6 +65,7 @@
   function syncSource(){
     request++;controller?.abort();controller=null;imageItems=[];visualSelected.clear();resultProvider='';busy(false);
     const source=bridge()?.source?.();
+    $('sourceRailState').textContent=source?'已载入':'未载入';
     $('imageAggregateBtn').disabled=checking||!source||!configured;
     retry.hidden=configured||checking;retry.disabled=checking;
     $('imageAggregateBtn').innerHTML=icon('search')+(checking?'正在检测服务…':configured?'检索图片':serviceError?'服务检测失败':'站内检索未连接');
@@ -81,10 +82,10 @@
   function renderMatches(items){
     visualSelected.clear();
     if(!items.length){empty('没有找到图片匹配','可以裁剪主体、换一个引擎继续搜索；当前没有可展示的匹配结果。',true);return}
-    $('imageResults').innerHTML=`<p class="query-result-note">${items.length} 条视觉检索候选 · 相似图片不代表已确认原作者或同款</p><div class="visual-toolbar"><input id="visualFilter" type="search" aria-label="筛选视觉结果" placeholder="筛选标题、网站、来源"><button class="secondary-btn compact" id="visualSelectAll" type="button">选择可见结果</button><button class="secondary-btn compact" id="visualClearSelection" type="button">取消选择</button><button class="secondary-btn compact" id="visualExport" type="button">导出 JSON</button><button class="secondary-btn compact" id="saveImageMatches" type="button">送入调查中心</button><small id="visualSummary" role="status"></small></div><div class="image-result-grid" id="visualGrid"></div>`;
-    const filter=$('visualFilter'),grid=$('visualGrid');
+    $('imageResults').innerHTML=`<p class="query-result-note">${items.length} 条视觉检索候选 · 相似图片不代表已确认原作者或同款</p><div class="visual-toolbar"><input id="visualFilter" type="search" aria-label="筛选视觉结果" placeholder="筛选标题、网站、来源"><label class="visual-sort-label">排序<select id="visualSort"><option value="rank">搜索顺序</option><option value="resolution">已知分辨率优先</option><option value="source">来源 A–Z</option></select></label><div class="visual-layout-switch" role="group" aria-label="结果布局"><button type="button" data-visual-layout="grid" aria-pressed="true">网格</button><button type="button" data-visual-layout="list" aria-pressed="false">列表</button><button type="button" data-visual-layout="compare" aria-pressed="false">对比</button></div><button class="secondary-btn compact" id="visualSelectAll" type="button">选择可见结果</button><button class="secondary-btn compact" id="visualClearSelection" type="button">取消选择</button><button class="secondary-btn compact" id="visualExport" type="button">导出 JSON</button><button class="secondary-btn compact" id="saveImageMatches" type="button">送入调查中心</button><small id="visualSummary" role="status"></small></div><div class="image-result-grid" id="visualGrid"></div>`;
+    const filter=$('visualFilter'),grid=$('visualGrid'),sort=$('visualSort');let layout='grid';
     const host=x=>{try{return new URL(x.link).hostname}catch{return ''}};
-    const visible=()=>{const q=filter.value.trim().toLocaleLowerCase();return items.filter(x=>!q||[x.title,x.source,host(x)].some(v=>String(v||'').toLocaleLowerCase().includes(q)))};
+    const visible=()=>{const q=filter.value.trim().toLocaleLowerCase(),list=items.filter(x=>!q||[x.title,x.source,host(x)].some(v=>String(v||'').toLocaleLowerCase().includes(q)));if(sort.value==='resolution')list.sort((a,b)=>(Number(b.width)||0)*(Number(b.height)||0)-(Number(a.width)||0)*(Number(a.height)||0));if(sort.value==='source')list.sort((a,b)=>host(a).localeCompare(host(b)));return list};
     const chosen=()=>visualSelected.size?items.filter(x=>visualSelected.has(x.link)):visible();
     function update(){
       const list=visible(),hidden=[...visualSelected].filter(k=>!list.some(x=>x.link===k)).length;
@@ -92,9 +93,12 @@
       $('visualSelectAll').disabled=!list.length;
       $('visualClearSelection').disabled=!visualSelected.size;
       $('visualExport').disabled=$('saveImageMatches').disabled=!chosen().length;
-      grid.innerHTML=list.map(x=>`<article class="image-result-card ${visualSelected.has(x.link)?'visual-selected':''}"><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${x.thumbnail?`<img data-search-image src="${esc(x.thumbnail)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`:`<span class="image-load-failed">${icon('image')}没有缩略图，打开来源查看</span>`}</a><div class="image-result-body"><div class="image-match-type">Google Lens · 视觉候选${resultProvider?' · '+esc(resultProvider):''}</div><h3>${esc(x.title||'图片来源')}</h3><span>${esc(x.source||host(x))}</span><br><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">打开来源 ${icon('arrow-up-right')}</a><label class="visual-select"><input type="checkbox" data-visual-key="${esc(x.link)}" ${visualSelected.has(x.link)?'checked':''}>选择该结果</label></div></article>`).join('')||'<p class="visual-empty-filter">没有符合当前筛选条件的结果。</p>';
+      grid.dataset.layout=layout;const shown=layout==='compare'?list.filter(x=>visualSelected.has(x.link)).slice(0,4):list;
+      grid.innerHTML=shown.map(x=>`<article class="image-result-card ${visualSelected.has(x.link)?'visual-selected':''}"><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">${x.thumbnail?`<img data-search-image src="${esc(x.thumbnail)}" alt="${esc(x.title)}" loading="lazy" referrerpolicy="no-referrer">`:`<span class="image-load-failed">${icon('image')}没有缩略图，打开来源查看</span>`}</a><div class="image-result-body"><div class="image-match-type">Google Lens · 视觉候选${resultProvider?' · '+esc(resultProvider):''}</div><h3>${esc(x.title||'图片来源')}</h3><span>${esc(x.source||host(x))}${x.width&&x.height?' · '+esc(x.width)+' × '+esc(x.height):' · 尺寸未知'}</span><br><a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer">打开来源 ${icon('arrow-up-right')}</a><label class="visual-select"><input type="checkbox" data-visual-key="${esc(x.link)}" ${visualSelected.has(x.link)?'checked':''}>选择该结果</label></div></article>`) .join('')||'<p class="visual-empty-filter">'+(layout==='compare'?'请先在网格或列表中勾选要对比的候选。':'没有符合当前筛选条件的结果。')+'</p>';
+      if(layout==='compare'&&shown.length){const reference=document.createElement('article');reference.className='image-result-card visual-reference';const img=document.createElement('img');img.alt='当前搜索源图';img.src=bridge()?.activeUrl?.()||'';reference.append(img);const label=document.createElement('div');label.className='image-result-body';label.textContent='当前源图 · 与所选候选并排对比（最多 4 张）';reference.append(label);grid.prepend(reference)}
     }
-    filter.addEventListener('input',update);
+    filter.addEventListener('input',update);sort.addEventListener('change',update);
+    document.querySelectorAll('[data-visual-layout]').forEach(button=>button.addEventListener('click',()=>{layout=button.dataset.visualLayout;document.querySelectorAll('[data-visual-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));update()}));
     $('visualSelectAll').addEventListener('click',()=>{visible().forEach(x=>visualSelected.add(x.link));update()});
     $('visualClearSelection').addEventListener('click',()=>{visualSelected.clear();update()});
     grid.addEventListener('change',event=>{const input=event.target.closest('[data-visual-key]');if(!input)return;input.checked?visualSelected.add(input.dataset.visualKey):visualSelected.delete(input.dataset.visualKey);update()});

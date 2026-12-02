@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION='9.7.2';
+  const APP_VERSION='9.8.0';
 
   const MAX_FILE = 20 * 1024 * 1024;
   const MAX_BATCH = 50;
