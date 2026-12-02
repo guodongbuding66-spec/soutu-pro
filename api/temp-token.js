@@ -54,13 +54,17 @@ async function buildSignedUrls({ pathname, contentType, size, ttlMinutes, auth }
 }
 
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   try {
-    const ttl = Math.min(120, Math.max(5, Number(req.query?.ttl || 30)));
-    const size = Number(req.query?.size || 0);
+    const rawTtl = Number(req.query?.ttl ?? 30);
+    if (!Number.isFinite(rawTtl) || rawTtl <= 0) return res.status(400).json({ error: 'Invalid TTL' });
+    const ttl = Math.min(120, Math.max(5, Math.floor(rawTtl)));
+    const size = Number(req.query?.size ?? 0);
+    if (!Number.isSafeInteger(size) || size < 0) return res.status(400).json({ error: 'Invalid image size' });
     const contentType = String(req.query?.contentType || 'image/png');
     if (size && size > MAX_BYTES) return res.status(413).json({ error: 'Image exceeds 20 MB limit' });
-    if (!contentType.startsWith('image/')) return res.status(415).json({ error: 'Only image uploads are allowed' });
+    if (!contentType.startsWith('image/') || !/^image\/(?:jpeg|png|webp|gif|bmp|avif|tiff|x-icon|vnd\.microsoft\.icon|heic|heif)$/i.test(contentType)) return res.status(415).json({ error: 'Only image uploads are allowed' });
 
     const cfg = await authConfig();
     if (!cfg.auth) {
@@ -84,6 +88,6 @@ export default async function handler(req, res) {
       pathname,
     });
   } catch (error) {
-    return res.status(500).json({ error: error?.message || 'Unable to create signed Blob URLs' });
+    return res.status(500).json({ error: 'Unable to create signed Blob URLs' });
   }
 }
