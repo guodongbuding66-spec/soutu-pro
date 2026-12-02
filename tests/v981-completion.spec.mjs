@@ -1,0 +1,43 @@
+import {test,expect} from '@playwright/test';
+import fs from 'node:fs/promises';
+import {coordinateFixture} from './crop-helpers.mjs';
+test.use({serviceWorkers:'block',reducedMotion:'reduce'});
+const base='http://127.0.0.1:4173';
+test('full project preserves original and processed image bytes across export/import',async({page})=>{
+ await page.goto(base);
+ const png=await coordinateFixture(page,320,180);
+ await page.locator('#fileInput').setInputFiles({name:'original.png',mimeType:'image/png',buffer:png});
+ await expect(page.locator('#dims')).toHaveText('320 × 180');
+ await page.locator('#rotateBtn').click();await expect(page.locator('#dims')).toHaveText('180 × 320');
+ await page.evaluate(()=>{document.querySelector('#analysisDetails').open=true;document.querySelector('#researchPanel').classList.remove('hidden')});
+ await page.locator('#saveProjectOriginal').check();
+ page.once('dialog',d=>d.accept('Full original'));await page.locator('#saveProjectBtn').click();
+ await page.locator('[data-nav="projects"]').first().click();await expect(page.locator('[data-full-project]')).toHaveCount(1);
+ const pending=page.waitForEvent('download');await page.locator('[data-full-project]').click();const dl=await pending;const path=await dl.path();const raw=JSON.parse(await fs.readFile(path,'utf8'));
+ expect(Buffer.from(raw.asset.original.split(',')[1],'base64').equals(png)).toBe(true);
+ expect(raw.asset.processed).toMatch(/^data:image\//);
+ page.once('dialog',d=>d.accept());await page.locator('#clearProjects').click();await expect(page.locator('.project-card')).toHaveCount(0);
+ page.once('dialog',d=>d.accept());await page.locator('#projectBackupFile').setInputFiles({name:'full.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(raw))});
+ await expect(page.locator('[data-full-project]')).toHaveCount(1);
+ await page.locator('[data-open-project]').click();await expect(page.locator('#dims')).toHaveText('180 × 320');
+ await page.locator('[data-use="original"]').click();await expect(page.locator('#dims')).toHaveText('320 × 180');
+ await page.screenshot({path:'test-results/v981-full-project.png',fullPage:true});
+});
+test('archive evidence remains distinct from first indexing date',async({page})=>{
+ await page.route('**/api/image-search',r=>r.fulfill({json:r.request().method()==='GET'?{enabled:true}:{enabled:true,items:[{title:'Source',link:'https://example.com/source'}]}}));
+ await page.route('**/api/archive-date?**',r=>r.fulfill({json:{capture:{date:'2015-01-02T00:00:00Z',timestamp:'20150102000000'}}}));
+ await page.goto(base);const png=await coordinateFixture(page,80,60);
+ await page.locator('#fileInput').setInputFiles({name:'test.png',mimeType:'image/png',buffer:png});
+ await expect(page.locator('#imageAggregateBtn')).toBeEnabled();
+ await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/test.png'});
+ await page.locator('#imageAggregateBtn').click();await page.locator('[data-archive-check]').click();
+ await expect(page.locator('.archive-result')).toContainText('2015-01-02');await expect(page.locator('.archive-result')).toContainText('不是首次收录日期');
+});
+test('scene mode decodes a real locally generated video into batch frames',async({page})=>{
+ test.setTimeout(60000);await page.goto(base);
+ const encoded=await page.evaluate(async()=>{const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;const ctx=canvas.getContext('2d');const stream=canvas.captureStream(12);const recorder=new MediaRecorder(stream,{mimeType:'video/webm'}),chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};const done=new Promise(r=>recorder.onstop=r);recorder.start();for(const color of ['#000000','#ffffff','#ff0000']){for(let i=0;i<6;i++){ctx.fillStyle=color;ctx.fillRect(0,0,160,90);await new Promise(r=>setTimeout(r,100))}}recorder.stop();await done;stream.getTracks().forEach(t=>t.stop());return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(new Blob(chunks,{type:'video/webm'}))})});
+ await page.locator('[data-nav="batch"]').first().click();await page.locator('.batch-video-tools summary').click();
+ await page.locator('#videoFrameMode').selectOption('scene');await page.locator('#videoFrameCount').selectOption('3');
+ await page.locator('#videoFrameFile').setInputFiles({name:'scene.webm',mimeType:'video/webm',buffer:Buffer.from(encoded,'base64')});
+ await expect(page.locator('#videoFrameStatus')).toContainText('场景候选帧',{timeout:45000});expect(await page.locator('.batch-row').count()).toBeGreaterThanOrEqual(2);
+});
