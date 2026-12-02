@@ -131,6 +131,21 @@
     }catch(error){if(token===request)empty('本次视觉检索未完成',activeController.signal.aborted?'检索超时，请重试或切换搜索引擎。':error.message,true)}
     finally{clearTimeout(timer);if(token===request){controller=null;busy(false)}}
   });
+  let crossAbort=null;
+  $('crossCancel').onclick=()=>crossAbort?.abort();
+  $('crossSearch').onclick=async()=>{
+    if(crossAbort)return;
+    const urls=[...new Set($('crossUrls').value.split(/\s+/).filter(Boolean))];
+    const status=$('crossStatus'),results=$('crossResults');
+    if(!configured){status.textContent='站内视觉服务尚未启用';return}
+    if(urls.length<2||urls.length>3){status.textContent='请提供 2–3 个不同的公开图片网址';return}
+    try{for(const raw of urls){const u=new URL(raw);if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.href.length>4096)throw Error()}}catch{status.textContent='图片地址无效';return}
+    if(!confirm('本次最多消耗 '+urls.length+' 次视觉检索额度，继续？'))return;
+    crossAbort=new AbortController();const signal=crossAbort.signal,merged=new Map();let complete=0,failed=0;
+    $('crossSearch').disabled=true;$('crossCancel').disabled=false;results.replaceChildren();
+    function paint(){const rows=[...merged.values()].sort((a,b)=>b.hits.size-a.hits.size);results.innerHTML=rows.map(x=>'<article class="cross-row"><span>'+x.hits.size+' / '+urls.length+' 张命中</span><a target="_blank" rel="noopener noreferrer" href="'+esc(x.link)+'">'+esc(x.title)+'</a><small>'+esc(x.source||'')+'</small></article>').join('')||'<p>尚无有效候选。</p>'}
+    try{for(const [i,imageUrl] of urls.entries()){if(signal.aborted)break;status.textContent='正在检索第 '+(i+1)+' / '+urls.length+' 张';try{const r=await fetch('/api/image-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imageUrl}),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])}),data=await r.json();if(!r.ok||!data.enabled){failed++;if(r.status===429)break;continue}complete++;for(const x of Array.isArray(data.items)?data.items:[]){let u;try{u=new URL(x.link);if(!/^https?:$/.test(u.protocol)||u.username||u.password)continue;u.hash=''}catch{continue}const k=u.href;if(!merged.has(k))merged.set(k,{link:k,title:x.title||k,source:x.source,hits:new Set()});merged.get(k).hits.add(i)}paint()}catch{if(signal.aborted)break;failed++}}}finally{status.textContent=(signal.aborted?'已停止':'已结束')+' · 成功 '+complete+' 张 · 失败 '+failed+' 张 · 合并 '+merged.size+' 条候选';paint();crossAbort=null;$('crossSearch').disabled=false;$('crossCancel').disabled=true}
+  };
   window.addEventListener('soutu:source-changed',syncSource);
   window.addEventListener('soutu:analysis-changed',()=>{const input=$('keywordQuery');if(document.activeElement!==input)input.value=bridge()?.primaryQuery?.()||''});
   syncSource();checkService();

@@ -45,6 +45,15 @@ function normalize(rows,p){
   }
   return items;
 }
+// Best-effort per-instance limiter. Distributed quota enforcement requires an external atomic store.
+const clientWindows=new Map();
+function allowClient(req,now=Date.now()){
+  const raw=req.headers?.['x-vercel-forwarded-for'];if(typeof raw!=='string'||!raw.trim())return true;
+  const key=raw.split(',')[0].trim();if(!net.isIP(key))return true;
+  for(const [id,v] of clientWindows)if(now-v.start>=60000)clientWindows.delete(id);
+  if(clientWindows.size>=5000&&!clientWindows.has(key))return false;
+  const slot=clientWindows.get(key)||{start:now,count:0};if(slot.count>=6)return false;slot.count++;clientWindows.set(key,slot);return true;
+}
 // Missing configuration must never substitute text results for image matches.
 // Fall back on explicit quota exhaustion only; do not silently spend two calls on empty matches or ambiguous failures.
 export default async function handler(req,res){
@@ -54,6 +63,7 @@ export default async function handler(req,res){
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
   let imageUrl;
   try{imageUrl=await validateImageUrl(req.body?.imageUrl)}catch{return send(res,400,{enabled:false,message:'请使用有效的公开图片链接。'})}
+  if(!allowClient(req)){res.setHeader('Retry-After','60');return send(res,429,{enabled:false,code:'LOCAL_RATE_LIMIT',message:'检索过于频繁，请等待一分钟后重试。'})}
   const signal=AbortSignal.timeout(20000);
   for(const p of active){
     try{
