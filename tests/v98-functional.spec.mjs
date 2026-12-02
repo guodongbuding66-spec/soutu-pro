@@ -46,3 +46,16 @@ test('V9.8 project backup restores valid metadata and rejects invalid files',asy
  await page.locator('#projectBackupFile').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{}')});
  await expect(page.locator('.toast-stack')).toContainText('备份导入失败');await expect(page.locator('.project-card')).toHaveCount(1);
 });
+
+test('V9.8 result cache avoids duplicate provider calls and masonry remains usable',async({page})=>{
+ let calls=0;
+ await page.route('**/api/image-search',r=>r.fulfill({json:r.request().method()==='GET'?{enabled:true}:(calls++,{enabled:true,apiProvider:'Scrape.do',items:[{title:'Shed',link:'https://example.com/shed',image:'https://example.com/full.jpg',width:800,height:600}]})}));
+ await page.goto(base);await page.locator('#fileInput').setInputFiles(image());
+ await expect(page.locator('#imageAggregateBtn')).toBeEnabled();
+ await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/fixture.png'});
+ await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toHaveCount(1);
+ await page.locator('[data-visual-layout="masonry"]').click();await expect(page.locator('#visualGrid')).toHaveAttribute('data-layout','masonry');
+ await expect(page.getByRole('link',{name:'查看原尺寸候选图'})).toHaveAttribute('href','https://example.com/full.jpg');
+ await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toHaveCount(1);expect(calls).toBe(1);
+ await page.locator('#privacyMode').check();await page.locator('#imageAggregateBtn').click();await expect.poll(()=>calls).toBe(2);
+});
