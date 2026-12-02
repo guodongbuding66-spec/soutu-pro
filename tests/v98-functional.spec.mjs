@@ -29,3 +29,20 @@ test('V9.8 cross-search merges shared real-source candidates without inventing s
  page.once('dialog',d=>d.accept());await page.locator('#crossSearch').click();await expect(page.locator('#crossStatus')).toContainText('成功 2 张');
  await expect(page.locator('.cross-row')).toHaveCount(1);await expect(page.locator('.cross-row')).toContainText('2 / 2 张命中');
 });
+
+test('V9.8 worker finds identical candidates without deleting queue items',async({page})=>{
+ await page.goto(base);await page.locator('[data-nav="batch"]').first().click();
+ await page.locator('#batchInput').setInputFiles([image(),{...image(),name:'copy.svg'}]);
+ await expect(page.locator('.batch-row')).toHaveCount(2);await page.locator('#batchSimilarity').click();
+ await expect(page.locator('#batchSimilarityStatus')).toContainText('1 对相似候选');
+ await expect(page.locator('#batchSimilarResults')).toContainText('pHash 0/64');
+ await expect(page.locator('.batch-row')).toHaveCount(2);
+});
+test('V9.8 project backup restores valid metadata and rejects invalid files',async({page})=>{
+ await page.goto(base);await page.locator('[data-nav="projects"]').first().click();
+ const valid={kind:'soutu-projects',version:1,projects:[{name:'Restored project',preset:'product',queries:['shed'],engines:['google']}]};
+ page.once('dialog',d=>d.accept());await page.locator('#projectBackupFile').setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(valid))});
+ await expect(page.locator('.project-card')).toHaveCount(1);await expect(page.locator('.project-card')).toContainText('Restored project');
+ await page.locator('#projectBackupFile').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+ await expect(page.locator('.toast-stack')).toContainText('备份导入失败');await expect(page.locator('.project-card')).toHaveCount(1);
+});

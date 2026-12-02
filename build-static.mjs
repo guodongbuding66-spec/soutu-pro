@@ -23,6 +23,7 @@ const files = [
   'verification-audit.js',
   'evidence-verification.js',
   'perspective-worker.js',
+  'fingerprint-worker.js',
   'config.js',
   'manifest.webmanifest',
   'icon.svg',
