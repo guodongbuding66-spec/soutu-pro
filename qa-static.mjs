@@ -59,7 +59,7 @@ ok(v9.includes('v9PrintReport')&&v9.includes('window.print()'),'PDF/report flow 
 ok(v9.includes('compactResult')&&v9.includes('本机存储接近上限'),'V9 handles localStorage quota pressure');
 ok(v9.includes("/^https?:/i.test(rawImg)"),'V9 rejects unusable blob/data imported image URLs');
 
-ok(extManifest.version.startsWith('2.'),'extension is V2 collector');
+ok(extManifest.version.startsWith('3.'),'extension is V3 collector');
 for(const p of ['contextMenus','storage','tabs','activeTab','scripting','downloads'])ok(extManifest.permissions.includes(p),'extension permission '+p+' is declared');
 ok(extBg.startsWith("importScripts('collector.js')"),'extension background loads shared collector');
 ok(extBg.includes('collectCurrentPage'),'context-menu page collection executes directly');
