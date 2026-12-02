@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {reserveQuota} from '../lib/search-quota.js';
+import {supplierClues} from '../api/supplier-search.js';
+let state=null,version=0;
+const read=async()=>state?{...state}:null;
+const write=async(path,count,etag)=>{if((state?.etag||undefined)!==etag)return false;state={count,etag:String(++version)};return true};
+const cfg={read,write,limit:3,now:new Date('2026-12-02T00:00:00Z')};
+const rs=await Promise.all(Array.from({length:5},()=>reserveQuota('serpapi',cfg)));
+assert.equal(rs.filter(x=>x.allowed).length,3);assert.equal(state.count,3);
+assert.equal((await reserveQuota('serpapi',cfg)).allowed,false);
+await assert.rejects(reserveQuota('serpapi',{...cfg,read:async()=>({count:-1,etag:'bad'})}));
+assert.deepEqual(supplierClues('OEM ODM manufacturer factory MOQ'),['OEM','ODM','制造商','工厂','MOQ']);
+assert.deepEqual(supplierClues('A product listing'),[]);
+console.log('Quota concurrency and supplier evidence regression passed');

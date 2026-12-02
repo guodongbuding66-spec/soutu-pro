@@ -1,3 +1,4 @@
+import {reserveProviderCall} from '../lib/search-quota.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
@@ -67,6 +68,8 @@ export default async function handler(req,res){
   const signal=AbortSignal.timeout(20000);
   for(const p of active){
     try{
+      let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return send(res,503,{enabled:false,code:'QUOTA_STORE_UNAVAILABLE',message:'额度保护服务暂不可用，请使用外部搜索入口。'})}
+      if(!budget.allowed)continue;
       const response=await fetch(requestUrl(p,imageUrl),{signal,redirect:'error'});
       if(response.status===429)continue;
       if(!response.ok)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请检查配置或使用第三方引擎。'});
