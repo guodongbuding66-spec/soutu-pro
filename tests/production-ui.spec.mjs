@@ -150,3 +150,25 @@ test('production investigation captures a live product page and restores its sav
   await page.locator('#investigationQuery').fill('changed query');await page.locator('[data-v9-mode="cases"]').click();await page.locator('[data-case-open]').click();await expect(page.locator('#investigationQuery')).toHaveValue('AirPods source investigation');await expect(page.locator('#v9Source h2')).toHaveText('production-investigation-source.svg');
   await page.locator('#researchHubView').screenshot({path:'test-results/production-investigation-product-desktop.png'});
 });
+
+test('production real local file upload reaches live visual candidates',async({page,request})=>{
+ test.setTimeout(75000);
+ const root=process.env.SOUTU_PRO_URL||'https://soutu-pro.vercel.app';
+ const sample='https://m.media-amazon.com/images/I/61bK6PMOC3L._AC_SL1500_.jpg';
+ const image=await request.get(root+'/api/image-proxy?url='+encodeURIComponent(sample),{timeout:20000});
+ expect(image.ok()).toBeTruthy();
+ const buffer=await image.body();expect(buffer.length).toBeGreaterThan(1000);
+ await page.goto(root,{waitUntil:'domcontentloaded'});
+ const token=page.waitForResponse(r=>r.url().includes('/api/temp-token?')&&r.request().method()==='POST');
+ await page.locator('#fileInput').setInputFiles({name:'public-product-smoke.jpg',mimeType:'image/jpeg',buffer});
+ await expect(page.locator('#imageAggregateBtn')).toBeEnabled({timeout:15000});
+ try{
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/image-search')&&r.request().method()==='POST',{timeout:45000});
+  await page.locator('#imageAggregateBtn').click();
+  const r=await response;const json=await r.json();expect(r.status(),json.code||json.message||'visual response').toBe(200);expect(json.enabled).toBe(true);expect(json.items.length).toBeGreaterThan(0);
+  await expect(page.locator('.image-result-card').first()).toBeVisible();
+  await page.screenshot({path:'test-results/production-live-visual-v981.png',fullPage:true});
+ }finally{
+  const tokenResponse=await token.catch(()=>null);if(tokenResponse?.ok()){const signed=await tokenResponse.json();if(signed.deleteUrl)await request.delete(signed.deleteUrl).catch(()=>{})}
+ }
+});

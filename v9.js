@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const V9_VERSION = '9.8.0';
+  const V9_VERSION = '9.8.1';
   const KEYS = {
     results: 'soutu-pro-v9-results',
     watch: 'soutu-pro-v9-watch',
@@ -444,6 +444,7 @@
   }
   window.SOUTU_V9_IMPORT=(payload,options)=>importPayload(payload,options);
   window.SOUTU_V9_FINGERPRINT=url=>imageFeatures(url);
+  window.SOUTU_V9_EMBEDDING=url=>embedding(url);
   function importPendingUniversal(){try{const raw=localStorage.getItem('soutu-pro-v9-pending-import');if(!raw)return;localStorage.removeItem('soutu-pro-v9-pending-import');importPayload(JSON.parse(raw))}catch(e){console.warn('pending universal import invalid',e)}}
 
   function normalizeResult(r,payload,i){const url=r.url||r.href||r.link||payload.pageUrl||r.image||r.thumbnail||'',rawImg=r.image||r.thumbnail||r.src||'',img=/^https?:/i.test(rawImg)?rawImg:'';return{id:r.id||uid(),title:r.title||r.alt||r.product?.name||`结果 ${i+1}`,url:/^https?:/i.test(url)?url:'',image:img,thumbnail:/^https?:/i.test(r.thumbnail||'')?r.thumbnail:img,domain:r.domain||domainOf(url),price:r.price||r.product?.price||'',snippet:r.snippet||r.text||'',engine:r.engine||payload.source||payload.engine||'',source:r.source||payload.pageTitle||'',date:r.date||r.publishedAt||r.published||'',query:r.query||payload.query||'',captureState:r.captureState||'import',observedPrice:r.observedPrice||'',priceSource:r.priceSource||'',capturedAt:r.capturedAt||payload.capturedAt||Date.now(),product:r.product||{},scores:r.scores||{},manualLabel:r.manualLabel||'',width:r.width||0,height:r.height||0};}
