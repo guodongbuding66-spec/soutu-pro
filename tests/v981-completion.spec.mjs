@@ -56,3 +56,21 @@ test('local semantic reranking uses computed feature cosine rather than provider
  await page.locator('#imageAggregateBtn').click();await page.locator('#visualAiRank').click();
  await expect(page.locator('#visualSort')).toHaveValue('semantic');await expect(page.locator('.image-result-card').first()).toContainText('Similar');await expect(page.locator('.image-result-card').first()).toContainText('AI 特征 1.000');
 });
+
+test('long lists window DOM rows and preserve selection outside the viewport',async({page})=>{
+ const items=Array.from({length:60},(_,i)=>({title:'Candidate '+(i+1),link:'https://example.com/candidate/'+(i+1),source:'example.com'}));
+ await page.route('**/api/image-search',r=>r.fulfill({json:r.request().method()==='GET'?{enabled:true}:{enabled:true,items}}));
+ await page.goto(base);const png=await coordinateFixture(page,80,60);await page.locator('#fileInput').setInputFiles({name:'test.png',mimeType:'image/png',buffer:png});
+ await expect(page.locator('#imageAggregateBtn')).toBeEnabled();await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/test.png'});
+ await page.locator('#imageAggregateBtn').click();await page.locator('[data-visual-layout="list"]').click();
+ const grid=page.locator('#visualGrid');await expect(grid).toHaveAttribute('data-virtualized','true');
+ expect(await grid.locator('.image-result-card').count()).toBeLessThan(20);
+ await grid.locator('[data-visual-key]').first().check();await grid.evaluate(el=>el.scrollTop=el.scrollHeight);
+ await expect(grid.locator('.image-result-card').last()).toContainText('Candidate 60');
+ await grid.locator('[data-visual-key]').last().check();await expect(page.locator('#visualSummary')).toContainText('已选 2 条');
+ await page.locator('#visualFilter').fill('Candidate 60');await expect(grid.locator('.image-result-card')).toHaveCount(1);
+ await expect(page.locator('#visualSummary')).toContainText('筛选外 1 条');
+ await expect(grid.locator('[data-visual-key]')).toBeChecked();
+ await page.locator('#visualFilter').clear();await expect(grid).toHaveAttribute('data-virtualized','true');
+ await expect(grid.locator('[data-visual-key]').first()).toBeChecked();
+});
