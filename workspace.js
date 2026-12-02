@@ -5,8 +5,8 @@
   const esc=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const icon=name=>`<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
   let configured=false,checking=true,request=0,controller=null,imageItems=[],serviceError=false,serviceRequest=0,visualSelected=new Set(),serviceProviders=[],resultProvider='';
-  const retry=$('imageServiceRetry'),cancel=$('imageSearchCancel');
-  function busy(value){cancel.hidden=!value;$('imageAggregateBtn').disabled=value||checking||!configured||!bridge()?.source?.();$('imageResults').setAttribute('aria-busy',String(value))}
+  const retry=$('imageServiceRetry'),cancel=$('imageSearchCancel'),providerSelect=$('visualProvider');
+  function busy(value){cancel.hidden=!value;providerSelect.disabled=value||checking;$('imageAggregateBtn').disabled=value||checking||!configured||!bridge()?.source?.();$('imageResults').setAttribute('aria-busy',String(value))}
   cancel.addEventListener('click',()=>{request++;controller?.abort();controller=null;busy(false);empty('已取消视觉检索','可以重新检索或打开第三方搜索引擎。',true)});
   retry.addEventListener('click',()=>checkService());
   const tabs=[$('imageSearchTab'),$('keywordSearchTab')];
@@ -66,6 +66,7 @@
     request++;controller?.abort();controller=null;imageItems=[];visualSelected.clear();resultProvider='';busy(false);
     const source=bridge()?.source?.();
     $('sourceRailState').textContent=source?'已载入':'未载入';
+    providerSelect.disabled=checking;for(const [id,label] of [['scrapedo','Scrape.do'],['serpapi','SerpApi']])providerSelect.querySelector('option[value="'+id+'"]').disabled=!serviceProviders.includes(label);if(providerSelect.selectedOptions[0]?.disabled)providerSelect.value='auto';
     $('imageAggregateBtn').disabled=checking||!source||!configured;
     retry.hidden=configured||checking;retry.disabled=checking;
     $('imageAggregateBtn').innerHTML=icon('search')+(checking?'正在检测服务…':configured?'检索图片':serviceError?'服务检测失败':'站内检索未连接');
@@ -135,8 +136,8 @@
   }
   $('imageAggregateBtn').addEventListener('click',async()=>{
     if(!configured||!bridge()?.source?.())return;
-    const token=++request,source=bridge().activeUrl();
-    if(!$('privacyMode').checked&&cachedVisual?.source===source&&Date.now()-cachedVisual.at<300000){resultProvider=cachedVisual.provider;imageItems=cachedVisual.items;renderMatches(imageItems);bridge()?.toast?.('已复用本次会话检索结果','五分钟内相同图片不重复调用 API。','ok');return}
+    const token=++request,source=bridge().activeUrl(),preferred=providerSelect.value;
+    if(!$('privacyMode').checked&&cachedVisual?.source===source&&cachedVisual.preferred===preferred&&Date.now()-cachedVisual.at<300000){resultProvider=cachedVisual.provider;imageItems=cachedVisual.items;renderMatches(imageItems);bridge()?.toast?.('已复用本次会话检索结果','五分钟内相同图片不重复调用 API。','ok');return}
     controller?.abort();controller=new AbortController();
     busy(true);
     const activeController=controller;
@@ -146,12 +147,12 @@
       const imageUrl=await Promise.race([bridge().publicImageUrl(),new Promise((_,reject)=>activeController.signal.addEventListener('abort',()=>reject(new Error('图片准备已取消或超时')),{once:true}))]);
       if(token!==request||source!==bridge().activeUrl())return;
       if(!imageUrl)throw new Error('暂时无法生成图片链接，请打开搜索引擎上传或粘贴图片。');
-      const res=await fetch('/api/image-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imageUrl}),signal:activeController.signal});
+      const res=await fetch('/api/image-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imageUrl,provider:preferred}),signal:activeController.signal});
       const data=await res.json();
       if(token!==request||source!==bridge().activeUrl())return;
       if(!res.ok||!data.enabled)throw new Error(data.message||'视觉检索暂不可用，请稍后重试。');
       resultProvider=['Scrape.do','SerpApi'].includes(data.apiProvider)?data.apiProvider:'';
-      const seen=new Set();imageItems=(Array.isArray(data.items)?data.items:[]).filter(x=>{try{const url=new URL(x.link);if(!/^https?:$/.test(url.protocol)||url.username||url.password||seen.has(url.href))return false;seen.add(url.href);return true}catch{return false}}).map(x=>({...x,thumbnail:safeVisualUrl(x.thumbnail),image:safeVisualUrl(x.image)}));if(!$('privacyMode').checked)cachedVisual={source,at:Date.now(),provider:resultProvider,items:imageItems};renderMatches(imageItems);
+      const seen=new Set();imageItems=(Array.isArray(data.items)?data.items:[]).filter(x=>{try{const url=new URL(x.link);if(!/^https?:$/.test(url.protocol)||url.username||url.password||seen.has(url.href))return false;seen.add(url.href);return true}catch{return false}}).map(x=>({...x,thumbnail:safeVisualUrl(x.thumbnail),image:safeVisualUrl(x.image)}));if(!$('privacyMode').checked)cachedVisual={source,preferred,at:Date.now(),provider:resultProvider,items:imageItems};renderMatches(imageItems);
     }catch(error){if(token===request)empty('本次视觉检索未完成',activeController.signal.aborted?'检索超时，请重试或切换搜索引擎。':error.message,true)}
     finally{clearTimeout(timer);if(token===request){controller=null;busy(false)}}
   });
@@ -173,5 +174,6 @@
   $('privacyMode').addEventListener('change',()=>{if($('privacyMode').checked)cachedVisual=null});
   window.addEventListener('soutu:source-changed',()=>{cachedVisual=null;syncSource()});
   window.addEventListener('soutu:analysis-changed',()=>{const input=$('keywordQuery');if(document.activeElement!==input)input.value=bridge()?.primaryQuery?.()||''});
+  $('quotaRefresh').onclick=async()=>{const button=$('quotaRefresh'),root=$('quotaRows');if(button.disabled)return;button.disabled=true;root.textContent='正在读取额度账本…';try{const r=await fetch('/api/search-quota',{cache:'no-store',signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok||!Array.isArray(d.rows))throw Error(d.error||'额度暂不可用');root.replaceChildren();for(const row of d.rows){const label={scrapedo:'Scrape.do 视觉',serpapi:'SerpApi 共享搜索',upload:'临时上传'}[row.provider];if(!label||!Number.isSafeInteger(row.used)||!Number.isSafeInteger(row.limit)||row.limit<1||row.used<0)continue;const item=document.createElement('div');item.className='quota-row';const line=document.createElement('div');line.textContent=label+' · 已申请 '+row.used+' / '+row.limit+' · 剩余本站预算 '+Math.max(0,row.limit-row.used);const meter=document.createElement('progress');meter.max=row.limit;meter.value=Math.min(row.limit,row.used);meter.setAttribute('aria-label',label+' 已申请数量');item.append(line,meter);root.append(item)}const note=document.createElement('small');note.textContent='账本月份：'+String(d.period||'')+'；包括失败或取消的已申请请求。';root.append(note)}catch(e){root.textContent=e.message||'额度查询失败'}finally{button.disabled=false}};
   syncSource();checkService();
 })();

@@ -62,11 +62,15 @@ export default async function handler(req,res){
   if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250},applicationMonthlyBudget:{'Scrape.do':90,'SerpApi':220},budgetPeriod:'UTC calendar month'});
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
+  const preferred=req.body?.provider??'auto';
+  if(!['auto','scrapedo','serpapi'].includes(preferred))return send(res,400,{enabled:false,code:'INVALID_PROVIDER',message:'不支持的视觉服务。'});
+  const selected=preferred==='auto'?active:active.filter(p=>p.id===preferred);
+  if(!selected.length)return send(res,503,{enabled:false,code:'PROVIDER_NOT_CONFIGURED',message:'所选视觉服务尚未配置。'});
   let imageUrl;
   try{imageUrl=await validateImageUrl(req.body?.imageUrl)}catch{return send(res,400,{enabled:false,message:'请使用有效的公开图片链接。'})}
   if(!allowClient(req)){res.setHeader('Retry-After','60');return send(res,429,{enabled:false,code:'LOCAL_RATE_LIMIT',message:'检索过于频繁，请等待一分钟后重试。'})}
   const signal=AbortSignal.timeout(20000);
-  for(const p of active){
+  for(const p of selected){
     try{
       let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return send(res,503,{enabled:false,code:'QUOTA_STORE_UNAVAILABLE',message:'额度保护服务暂不可用，请使用外部搜索入口。'})}
       if(!budget.allowed)continue;

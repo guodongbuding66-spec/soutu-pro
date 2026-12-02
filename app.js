@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION='9.8.1';
+  const APP_VERSION='9.8.2';
 
   const MAX_FILE = 20 * 1024 * 1024;
   const MAX_BATCH = 50;
@@ -767,12 +767,14 @@
 
   async function addDetectedObjectsToBatch(){if(!state.analysis.objects?.length||!activeUrl())return toast('没有可加入的主体区域','请先运行智能分析。','error');try{const img=await loadImageSafe(activeUrl());let added=0;for(const [i,o] of state.analysis.objects.slice(0,8).entries()){if(state.batch.length>=MAX_BATCH)break;const [x,y,w,h]=o.bbox,c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));c.getContext('2d').drawImage(img,x,y,w,h,0,0,c.width,c.height);const blob=await new Promise(res=>c.toBlob(res,'image/png',.94));if(!blob)continue;const file=new File([blob],`${o.label||'object'}-${i+1}.png`,{type:'image/png'}),url=URL.createObjectURL(blob),thumb=await makeThumb(url);URL.revokeObjectURL(url);if(state.batch.length>=MAX_BATCH)break;state.batch.push({id:uid(),file,thumb,name:file.name,size:file.size,preset:state.analysis.recommended||state.preset||'product',status:'ready',width:c.width,height:c.height});added++;if(state.batch.length>=MAX_BATCH)break}renderBatch();setView('batch');toast(`已加入 ${added} 个主体区域`,'可为每个区域单独选择搜索任务并执行。','ok')}catch(e){toast('主体区域加入失败',e.message||'图片可能受跨域限制。','error')}}
 
-  function isTempValid(){return !!(state.tempLink?.url&&state.tempLink.expiresAt>Date.now()+5000)}
+  let tempGeneration=0,tempPending=null;
+  function isTempValid(){return !!(state.tempLink?.url&&state.tempLink.owner===state.source&&state.tempLink.sourceUrl===activeUrl()&&state.tempLink.expiresAt>Date.now()+5000)}
   function syncTempCard(){
     clearInterval(state.tempTimer);
     const ep=state.settings.tempEndpoint.trim(),remote=state.source?.kind==='url'&&!state.useProcessed;
     els.tempLinkCard?.classList.toggle('unavailable',!!state.tempUnavailableReason);
     els.tempLinkBtn.disabled=!state.source||(!ep&&!directSourceUrl());
+    if(tempPending&&tempPending.generation===tempGeneration&&tempPending.owner===state.source&&tempPending.url===activeUrl()){els.tempLinkBtn.disabled=true;els.tempLinkBtn.textContent='上传中…';els.tempLinkStatus.textContent='正在创建临时图片链接';return}
     if(remote&&!state.forceTempLink){
       els.tempLinkStatus.textContent=ep?'原图可直连；防盗链时可重新托管':'原图已是公开 URL';
       els.tempLinkBtn.textContent=ep?'增强直连':'无需创建';
@@ -785,42 +787,41 @@
     els.tempLinkBtn.textContent='创建'
   }
   function updateTempCountdown(){if(!isTempValid()){els.tempLinkStatus.textContent='链接已过期';clearInterval(state.tempTimer);renderEngines();return}const sec=Math.max(0,Math.floor((state.tempLink.expiresAt-Date.now())/1000));els.tempLinkStatus.textContent=`${state.forceTempLink?'增强直连 · ':''}剩余 ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`}
+  function cleanTemp(data){if(!data?.deleteUrl)return Promise.resolve();return fetch(data.deleteUrl,{method:'DELETE',signal:AbortSignal.timeout(8000)}).catch(()=>{})}
   async function createTempLink({silent=false}={}){
-    const ep=state.settings.tempEndpoint.trim().replace(/\/$/,'');
+    const ep=state.settings.tempEndpoint.trim().replace(/\/$/,''),owner=state.source,url=activeUrl(),generation=tempGeneration;
+    if(!owner||!url)return false;
     if(!ep){state.tempUnavailableReason='未配置临时图片服务';state.tempUnavailableAt=Date.now();syncTempCard();if(!silent)toast('未配置临时图片服务','直连搜索需要一个可用的临时公网图片服务。','error');return false}
-    els.tempLinkBtn.disabled=true;els.tempLinkBtn.innerHTML='<span class="spinner"></span>上传中';
-    try{
-      const blob=await blobFromActive();let data;
-      if(window.SOUTU_CONFIG?.tempUploadProvider==='vercel'&&ep===location.origin){
-        const tokenRes=await fetch(`${ep}/api/temp-token?ttl=${Number(state.settings.ttl)||30}&size=${blob.size}&contentType=${encodeURIComponent(blob.type||'image/png')}`,{method:'POST'});
-        data=await tokenRes.json().catch(()=>({}));
-        if(!tokenRes.ok||!data.uploadUrl||!data.url){
-          if(data.code==='BLOB_NOT_CONFIGURED'){
-            state.tempUnavailableReason='Vercel Blob 未连接';state.tempUnavailableAt=Date.now();
-            syncTempCard();renderEngines();
-            if(!silent)toast('Vercel Blob 尚未连接','连接 Blob 后即可使用 Google / Bing / Yandex 等一键直连。','error');
-            return false
-          }
-          throw new Error(data.error||'unable to create signed upload')
+    if(tempPending?.generation===generation&&tempPending.owner===owner&&tempPending.url===url&&tempPending.ep===ep)return tempPending.promise;
+    const job={owner,url,generation,ep,promise:null};tempPending=job;
+    const current=()=>tempPending===job&&tempGeneration===generation&&state.source===owner&&activeUrl()===url&&state.settings.tempEndpoint.trim().replace(/\/$/,'')===ep;
+    job.promise=(async()=>{let data=null,committed=false;
+      try{
+        const blob=await withTimeout(fetchImageBlob(url),12000,'Image preparation');if(!current())return false;
+        if(window.SOUTU_CONFIG?.tempUploadProvider==='vercel'&&ep===location.origin){
+          const tokenRes=await fetch(ep+'/api/temp-token?ttl='+encodeURIComponent(Number(state.settings.ttl)||30)+'&size='+blob.size+'&contentType='+encodeURIComponent(blob.type||'image/png'),{method:'POST',signal:AbortSignal.timeout(12000)});
+          data=await tokenRes.json().catch(()=>({}));
+          if(!current())return false;
+          if(!tokenRes.ok||!data.uploadUrl||!data.url){if(data.code==='BLOB_NOT_CONFIGURED')throw Error('Vercel Blob 未连接');throw Error(data.error||'无法创建签名上传链接')}
+          const uploadRes=await fetch(data.uploadUrl,{method:'PUT',headers:{'content-type':blob.type||'image/png'},body:blob,signal:AbortSignal.timeout(20000)});
+          if(!uploadRes.ok)throw Error('Blob upload failed ('+uploadRes.status+')');
+        }else{
+          const r=await fetch(ep+'/api/upload?ttl='+encodeURIComponent(Number(state.settings.ttl)||30),{method:'POST',headers:{'content-type':blob.type||'image/png'},body:blob,signal:AbortSignal.timeout(20000)});
+          data=await r.json();if(!r.ok||!data.url)throw Error(data.error||'上传失败');
         }
-        const uploadRes=await fetch(data.uploadUrl,{method:'PUT',headers:{'content-type':blob.type||'image/png'},body:blob});
-        if(!uploadRes.ok)throw new Error(`Blob upload failed (${uploadRes.status})`)
-      }else{
-        const r=await fetch(`${ep}/api/upload?ttl=${Number(state.settings.ttl)||30}`,{method:'POST',headers:{'content-type':blob.type||'image/png'},body:blob});
-        data=await r.json();if(!r.ok||!data.url)throw new Error(data.error||'upload failed')
-      }
-      state.tempUnavailableReason='';state.tempUnavailableAt=0;
-      state.tempLink={url:data.url,expiresAt:Number(data.expiresAt)||Date.now()+30*60_000,deleteUrl:data.deleteUrl||''};
-      if(!silent)toast('临时链接已创建',`将在约 ${state.settings.ttl} 分钟后失效。`,'ok');
-      syncTempCard();renderEngines();return true
-    }catch(e){
-      state.tempUnavailableReason=e?.message||'临时图片服务不可用';state.tempUnavailableAt=Date.now();
-      if(!silent)toast('临时链接创建失败',state.tempUnavailableReason,'error');
-      return false
-    }finally{syncTempCard()}
+        if(!current())return false;
+        const old=state.tempLink;state.tempUnavailableReason='';state.tempUnavailableAt=0;
+        state.tempLink={url:data.url,expiresAt:Number(data.expiresAt)||Date.now()+30*60_000,deleteUrl:data.deleteUrl||'',owner,sourceUrl:url};committed=true;
+        if(old?.url!==data.url)void cleanTemp(old);
+        if(!silent)toast('临时链接已创建','短时链接将在设定有效期后失效。','ok');renderEngines();return true
+      }catch(e){if(current()){state.tempUnavailableReason=e?.message||'临时图片服务不可用';state.tempUnavailableAt=Date.now();if(!silent)toast('临时链接创建失败',state.tempUnavailableReason,'error')}return false}
+      finally{if(!committed&&data?.deleteUrl)void cleanTemp(data);if(tempPending===job){tempPending=null;syncTempCard()}}
+    })();syncTempCard();return job.promise
   }
-  async function deleteTempLink(){clearInterval(state.tempTimer);const old=state.tempLink;state.tempLink=null;if(old?.deleteUrl)fetch(old.deleteUrl,{method:'DELETE'}).catch(()=>{});syncTempCard()}
+  async function deleteTempLink(){tempGeneration++;tempPending=null;state.tempUnavailableReason='';state.tempUnavailableAt=0;clearInterval(state.tempTimer);const old=state.tempLink;state.tempLink=null;void cleanTemp(old);syncTempCard()}
   async function ensurePublicUrl({silent=true}={}){
+    const owner=state.source,url=activeUrl(),generation=tempGeneration;
+    const same=()=>state.source===owner&&activeUrl()===url&&tempGeneration===generation;
     const originalRemote=state.source?.kind==='url'&&!state.useProcessed?state.source.publicUrl:null;
     const direct=directSourceUrl();if(direct)return direct;
     if(isTempValid())return state.tempLink.url;
@@ -828,12 +829,9 @@
       if(state.forceTempLink&&originalRemote){state.forceTempLink=false;syncTempCard();renderEngines();return originalRemote}
       return null
     }
-    if(state.settings.tempEndpoint){await createTempLink({silent});if(isTempValid())return state.tempLink.url}
-    if(state.forceTempLink&&originalRemote){
-      state.forceTempLink=false;syncTempCard();renderEngines();
-      if(!silent)toast('增强直连不可用','已自动退回原始图片 URL。','error');
-      return originalRemote
-    }
+    if(state.settings.tempEndpoint){await createTempLink({silent});if(!same())return null;if(isTempValid())return state.tempLink.url}
+    if(!same())return null;
+    if(state.forceTempLink&&originalRemote){state.forceTempLink=false;syncTempCard();renderEngines();if(!silent)toast('增强直连不可用','已自动退回原始图片 URL。','error');return originalRemote}
     return null
   }
 

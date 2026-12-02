@@ -29,6 +29,8 @@ try{
   res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.data.total,0);assert.equal(requests.length,1,'empty results must not consume backup quota');
   requests=[];globalThis.fetch=async url=>{requests.push(String(url));return String(url).includes('api.scrape.do')?{ok:false,status:429}:{ok:true,status:200,json:async()=>({visual_matches:[{link:'https://example.com/backup'}]})}};
   res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.data.apiProvider,'SerpApi');assert.equal(requests.length,2);
+  requests=[];globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,status:200,json:async()=>({visual_matches:[]})}};res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg',provider:'serpapi'}},res);assert.equal(res.data.apiProvider,'SerpApi');assert.equal(requests.length,1);assert.equal(new URL(requests[0]).hostname,'serpapi.com');
+  requests=[];res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg',provider:'bogus'}},res);assert.equal(res.code,400);assert.equal(requests.length,0);
   globalThis.fetch=async()=>({ok:false,status:429});res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.code,429);assert.equal(res.data.code,'IMAGE_SEARCH_QUOTA_EXHAUSTED');
   delete process.env.SCRAPEDO_TOKEN;delete process.env.SERPAPI_KEY;
   assert.equal(meaningfulQuery('ir 97, A)!'),false);assert.equal(meaningfulQuery('garden shed'),true);assert.equal(meaningfulQuery('美少女战士'),true);
