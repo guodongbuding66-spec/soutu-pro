@@ -162,3 +162,8 @@
   .image-service-actions{width:100%}
   .image-service-actions button{flex:1 1 auto}
 }
+
+.batch-overview{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0 12px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.batch-overview button{min-height:36px}
+.batch-name{min-width:0;overflow-wrap:anywhere}
+@media(max-width:430px){.batch-overview{font-size:12px}.batch-toolbar{flex-wrap:wrap}.batch-toolbar button{min-height:40px}}
