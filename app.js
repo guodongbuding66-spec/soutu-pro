@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION='9.7.1';
+  const APP_VERSION='9.7.2';
 
   const MAX_FILE = 20 * 1024 * 1024;
   const MAX_BATCH = 50;
@@ -1092,7 +1092,8 @@ els.federatedSearchBtn.onclick=federatedProductSearch;if(els.supplierSearchBtn)e
     if(els.versionBadge)els.versionBadge.textContent=`v${APP_VERSION}`;
     if(!('serviceWorker'in navigator))return;
     let reloading=false;
-    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload()});
+    let hadController=!!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!hadController){hadController=true;return}if(reloading)return;reloading=true;location.reload()});
     navigator.serviceWorker.register('./sw.js').then(reg=>{
       const showUpdate=()=>{if(reg.waiting&&els.updateBtn){els.updateBtn.hidden=false;els.updateBtn.onclick=()=>{els.updateBtn.disabled=true;els.updateBtn.textContent='正在更新…';reg.waiting?.postMessage({type:'SKIP_WAITING'})}}};
       showUpdate();
