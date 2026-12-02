@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import {JSDOM} from 'jsdom';
 import mediaHandler,{meaningfulQuery,matchesQuery} from '../api/media-search.js';
 import imageHandler,{validateImageUrl} from '../api/image-search.js';
-const originalFetch=globalThis.fetch,originalKey=process.env.SERPAPI_KEY;
+const originalFetch=globalThis.fetch,originalKey=process.env.SERPAPI_KEY,originalScrape=process.env.SCRAPEDO_TOKEN;
 const response=()=>({code:200,setHeader(){},status(n){this.code=n;return this},json(data){this.data=data;return this}});
 try{
-  delete process.env.SERPAPI_KEY;
+  delete process.env.SERPAPI_KEY;delete process.env.SCRAPEDO_TOKEN;
   let requests=[];
   globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,json:async()=>({results:[]})}};
   let res=response();await imageHandler({method:'GET'},res);assert.equal(res.data.enabled,false);assert.equal(requests.length,0);
@@ -20,7 +20,16 @@ try{
   assert.equal(res.data.mode,'image');assert.equal(res.data.items.length,1);assert(!('scores' in res.data.items[0]));
   const providerUrl=new URL(requests.at(-1));assert.equal(providerUrl.searchParams.get('engine'),'google_lens');assert.equal(providerUrl.searchParams.get('url'),'https://8.8.8.8/image.jpg');assert.equal(providerUrl.searchParams.has('q'),false);assert(!JSON.stringify(res.data).includes('test-key'));
   globalThis.fetch=async()=>{throw new Error('test-key-never-returned')};res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.code,502);assert(!JSON.stringify(res.data).includes('test-key'));
-  delete process.env.SERPAPI_KEY;
+  process.env.SCRAPEDO_TOKEN='scrape-test-secret';
+  requests=[];globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,status:200,json:async()=>({search_parameters:{type:'visual'},visual_results:[{title:'Shed',link:'https://example.com/shed',thumbnail:'https://example.com/thumb.jpg',image:{link:'https://example.com/full.jpg',width:1600,height:1200}},{link:'javascript:alert(1)'},{link:'https://example.com/shed'}],related_searches:[{link:'https://example.com/keyword'}]})}};
+  res=response();await imageHandler({method:'GET'},res);assert.deepEqual(res.data.providers,['Scrape.do','SerpApi']);assert.equal(requests.length,0);
+  res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.data.apiProvider,'Scrape.do');assert.equal(res.data.items.length,1);assert.equal(res.data.items[0].width,1600);assert.equal(res.data.items[0].image,'https://example.com/full.jpg');assert.equal(new URL(requests[0]).hostname,'api.scrape.do');assert.equal(new URL(requests[0]).searchParams.get('type'),'visual');assert(!JSON.stringify(res.data).includes('scrape-test-secret'));
+  requests=[];globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,status:200,json:async()=>({search_parameters:{type:'visual'}})}};
+  res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.data.total,0);assert.equal(requests.length,1,'empty results must not consume backup quota');
+  requests=[];globalThis.fetch=async url=>{requests.push(String(url));return String(url).includes('api.scrape.do')?{ok:false,status:429}:{ok:true,status:200,json:async()=>({visual_matches:[{link:'https://example.com/backup'}]})}};
+  res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.data.apiProvider,'SerpApi');assert.equal(requests.length,2);
+  globalThis.fetch=async()=>({ok:false,status:429});res=response();await imageHandler({method:'POST',body:{imageUrl:'https://8.8.8.8/image.jpg'}},res);assert.equal(res.code,429);assert.equal(res.data.code,'IMAGE_SEARCH_QUOTA_EXHAUSTED');
+  delete process.env.SCRAPEDO_TOKEN;delete process.env.SERPAPI_KEY;
   assert.equal(meaningfulQuery('ir 97, A)!'),false);assert.equal(meaningfulQuery('garden shed'),true);assert.equal(meaningfulQuery('美少女战士'),true);
   assert.equal(matchesQuery({title:'Still Life',author:'A museum'},'sailor moon'),false);assert.equal(matchesQuery({title:'Sailor Moon illustration'},'sailor moon'),true);
   requests=[];globalThis.fetch=async url=>{requests.push(String(url));return {ok:true,json:async()=>({results:[{title:'Still Life',foreign_landing_url:'https://example.com/unrelated'},{title:'Sailor Moon illustration',foreign_landing_url:'https://example.com/relevant'}]})}};
@@ -46,4 +55,4 @@ try{
   const normalizeSource=fs.readFileSync('app.js','utf8').match(/function normalizeOcr\(text\)\{.*?\n/)[0],normalize=new Function(normalizeSource+';return normalizeOcr')();
   assert.deepEqual(normalize('ir 97, A)!\nA)!\n32 ay\nN? Way &~\nocr <- a NT'),[]);assert.deepEqual(normalize('ISUNOR SH-1234\n花园工具房'),['ISUNOR SH-1234','花园工具房']);
   dom.window.close();console.log('Search quality regression passed');
-}finally{globalThis.fetch=originalFetch;if(originalKey===undefined)delete process.env.SERPAPI_KEY;else process.env.SERPAPI_KEY=originalKey}
+}finally{globalThis.fetch=originalFetch;if(originalKey===undefined)delete process.env.SERPAPI_KEY;else process.env.SERPAPI_KEY=originalKey;if(originalScrape===undefined)delete process.env.SCRAPEDO_TOKEN;else process.env.SCRAPEDO_TOKEN=originalScrape}
