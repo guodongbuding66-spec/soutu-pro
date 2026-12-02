@@ -17,19 +17,57 @@ export async function validateImageUrl(value,lookup=dns.lookup){
 }
 function send(res,status,data){res.setHeader('Cache-Control','no-store');return res.status(status).json(data)}
 
+// Server credentials only. Do not pass through provider errors or request URLs.
+const providers=()=>[
+  {id:'scrapedo',label:'Scrape.do',key:process.env.SCRAPEDO_TOKEN?.trim()},
+  {id:'serpapi',label:'SerpApi',key:process.env.SERPAPI_KEY?.trim()}
+].filter(p=>p.key);
+function requestUrl(p,imageUrl){
+  if(p.id==='scrapedo'){
+    const url=new URL('https://api.scrape.do/plugin/google/lens');
+    url.search=new URLSearchParams({token:p.key,url:imageUrl,type:'visual',hl:'en',gl:'us',safe:'active'});
+    return url;
+  }
+  const url=new URL('https://serpapi.com/search.json');
+  url.search=new URLSearchParams({engine:'google_lens',type:'visual_matches',url:imageUrl,api_key:p.key});
+  return url;
+}
+function normalize(rows,p){
+  const seen=new Set(),items=[];
+  for(const x of Array.isArray(rows)?rows:[]){
+    if(!x||typeof x!=='object')continue;
+    const link=publicUrl(x.link);if(!link||seen.has(link))continue;
+    seen.add(link);
+    const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
+    const thumbnail=publicUrl(x.thumbnail)||full;
+    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label, ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
+    if(items.length>=60)break;
+  }
+  return items;
+}
 // Missing configuration must never substitute text results for image matches.
+// Fall back on explicit quota exhaustion only; do not silently spend two calls on empty matches or ambiguous failures.
 export default async function handler(req,res){
-  if(req.method==='GET')return send(res,200,{enabled:!!process.env.SERPAPI_KEY,provider:'Google Lens',mode:'image'});
+  const active=providers();
+  if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250}});
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
-  if(!process.env.SERPAPI_KEY)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接，请使用搜索引擎入口。'});
+  if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
   let imageUrl;
   try{imageUrl=await validateImageUrl(req.body?.imageUrl)}catch{return send(res,400,{enabled:false,message:'请使用有效的公开图片链接。'})}
-  try{
-    const url=new URL('https://serpapi.com/search.json');
-    url.search=new URLSearchParams({engine:'google_lens',type:'visual_matches',url:imageUrl,api_key:process.env.SERPAPI_KEY});
-    const response=await fetch(url,{signal:AbortSignal.timeout(20000)}),data=await response.json();
-    if(!response.ok||data.error)throw new Error('Provider unavailable');
-    const seen=new Set(),items=(Array.isArray(data.visual_matches)?data.visual_matches:[]).slice(0,60).map(x=>({title:String(x.title||'图片来源').slice(0,240),link:publicUrl(x.link),thumbnail:publicUrl(x.thumbnail),source:String(x.source||'').slice(0,120),matchType:'visual'})).filter(x=>{if(!x.link||seen.has(x.link))return false;seen.add(x.link);return true});
-    return send(res,200,{enabled:true,mode:'image',provider:'Google Lens',items,total:items.length});
-  }catch{return send(res,502,{enabled:false,message:'视觉检索服务暂不可用，请稍后重试或打开搜索引擎。'})}
+  const signal=AbortSignal.timeout(20000);
+  for(const p of active){
+    try{
+      const response=await fetch(requestUrl(p,imageUrl),{signal,redirect:'error'});
+      if(response.status===429)continue;
+      if(!response.ok)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请检查配置或使用第三方引擎。'});
+      const data=await response.json();
+      if(!data||typeof data!=='object'||data.error)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务返回异常，请重试或使用第三方引擎。'});
+      const rows=p.id==='scrapedo'?data.visual_results:data.visual_matches;
+      // A missing result array is a valid empty response for a completed search.
+      if(!Array.isArray(rows)&&!data.search_parameters)return send(res,502,{enabled:false,code:'INVALID_PROVIDER_RESPONSE',message:'视觉服务返回格式异常，无法确认检索结果。'});
+      const items=normalize(rows,p);
+      return send(res,200,{enabled:true,mode:'image',provider:'Google Lens',apiProvider:p.label,items,total:items.length});
+    }catch{return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请稍后重试或打开搜索引擎。'})}
+  }
+  return send(res,429,{enabled:false,code:'IMAGE_SEARCH_QUOTA_EXHAUSTED',message:'站内检索额度或频率已达限制。请稍后重试，或使用免费的第三方搜图入口。'});
 }
