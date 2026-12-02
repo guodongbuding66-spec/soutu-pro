@@ -254,3 +254,12 @@
 #imageStage,#previewImg{scroll-margin-top:90px;scroll-margin-bottom:16px}.source-card:has(#workbench:not(.hidden)){position:relative;overflow:visible;max-height:none}.source-card .image-stage{overflow-anchor:none}.source-card .crop-actions{overflow-anchor:none}
 
 .visual-provenance{display:flex;flex-wrap:wrap;gap:5px;justify-content:space-between;margin-top:6px;font-size:10px;color:var(--muted)}.visual-provenance a{font-size:11px}.semantic-clues{padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel-subtle);font-size:12px;color:var(--muted)}.semantic-clues button{margin:5px 5px 0 0;white-space:normal;min-height:32px}.semantic-clues p{margin:4px 0}
+
+/* A cropping interaction must never compete with a sticky overlay. Keep the header in normal flow while cropping; preserve its 68px layout height. */
+body:has(#imageStage.cropping) .topbar{position:relative;top:auto}
+html{scroll-padding-top:80px}
+html:has(#imageStage.cropping){scroll-padding-top:12px}
+.search-workspace .search-bar{position:relative;bottom:auto;z-index:1;box-shadow:none;backdrop-filter:none}
+.search-workspace .privacy-switch{position:relative;flex-shrink:0}
+.search-workspace .privacy-switch input{position:absolute;opacity:0;pointer-events:auto;left:0;top:50%;transform:translateY(-50%);width:40px;height:24px;margin:0;z-index:2;cursor:pointer}
+.search-workspace .switch-track,.search-workspace .switch-track i{pointer-events:none}
