@@ -1,0 +1,33 @@
+import {test,expect} from '@playwright/test';
+import {coordinateFixture} from './crop-helpers.mjs';
+test.use({serviceWorkers:'block',reducedMotion:'reduce'});
+const base='http://127.0.0.1:4173';
+test('explicit provider selection preserves cache isolation and shows actual application counters',async({page})=>{
+ const calls=[];
+ await page.route('**/api/image-search',r=>{if(r.request().method()==='GET')return r.fulfill({json:{enabled:true,providers:['Scrape.do','SerpApi']}});const body=r.request().postDataJSON();calls.push(body.provider);return r.fulfill({json:{enabled:true,apiProvider:body.provider==='serpapi'?'SerpApi':'Scrape.do',items:[{title:'Result',link:'https://example.com/a'}]}})});
+ await page.route('**/api/search-quota',r=>r.fulfill({json:{period:'2026-12',rows:[{provider:'serpapi',used:7,limit:220,remaining:213}]}}));
+ await page.goto(base);const png=await coordinateFixture(page,80,60);await page.locator('#fileInput').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await expect(page.locator('#imageAggregateBtn')).toBeEnabled();
+ await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/fixture.png'});
+ await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toContainText('Scrape.do');
+ await page.locator('#visualProvider').selectOption('serpapi');await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toContainText('SerpApi');
+ await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toContainText('SerpApi');expect(calls).toEqual(['auto','serpapi']);
+ await page.evaluate(()=>document.querySelector('#settingsModal').classList.remove('hidden'));await page.locator('#quotaRefresh').click();await expect(page.locator('#quotaRows')).toContainText('已申请 7 / 220');await expect(page.locator('#quotaRows')).toContainText('213');
+ await page.screenshot({path:'test-results/v982-quota.png',fullPage:true});
+});
+test('concurrent upload callers share a ticket; switched source cannot inherit old signed URL',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('soutu-pro-settings-v5',JSON.stringify({tempEndpoint:location.origin,productEndpoint:location.origin,ttl:30,defaultPreset:'product',autoPreset:true})));
+ let releaseFirst,firstStarted;const started=new Promise(r=>firstStarted=r),gate=new Promise(r=>releaseFirst=r);let tickets=0,deletes=[];
+ await page.route('**/api/temp-token?**',async r=>{const n=++tickets;if(n===1){firstStarted();await gate}await r.fulfill({json:{uploadUrl:base+'/mock-put/'+n,url:'https://example.com/image-'+n+'.png',deleteUrl:base+'/mock-delete/'+n,expiresAt:Date.now()+600000}})});
+ await page.route('**/mock-put/**',r=>r.fulfill({status:200,body:'ok'}));
+ await page.route('**/mock-delete/**',r=>{deletes.push(r.request().url());return r.fulfill({status:200,body:'ok'})});
+ await page.goto(base);await page.evaluate(()=>{window.SOUTU_CONFIG.tempUploadProvider='vercel'});
+ const first=await coordinateFixture(page,80,60),second=await coordinateFixture(page,120,90);
+ await page.locator('#fileInput').setInputFiles({name:'first.png',mimeType:'image/png',buffer:first});await expect(page.locator('#dims')).toHaveText('80 × 60');
+ await page.evaluate(()=>{window.qaOld=Promise.all([window.SOUTU_BRIDGE.publicImageUrl(),window.SOUTU_BRIDGE.publicImageUrl()])});
+ await started;expect(tickets).toBe(1);
+ await page.evaluate(()=>window.SOUTU_BRIDGE.clearImage());await page.locator('#fileInput').setInputFiles({name:'second.png',mimeType:'image/png',buffer:second});await expect(page.locator('#dims')).toHaveText('120 × 90');
+ const newer=await page.evaluate(()=>window.SOUTU_BRIDGE.publicImageUrl());expect(newer).toBe('https://example.com/image-2.png');
+ releaseFirst();expect(await page.evaluate(()=>window.qaOld)).toEqual([null,null]);
+ expect(await page.evaluate(()=>window.SOUTU_BRIDGE.publicImageUrl())).toBe(newer);expect(tickets).toBe(2);
+ await expect.poll(()=>deletes.some(x=>x.endsWith('/1'))).toBe(true);
+});
