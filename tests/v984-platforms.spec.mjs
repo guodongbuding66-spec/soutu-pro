@@ -5,7 +5,7 @@ const base='http://127.0.0.1:4173';
 test('five featured platforms use explicit keyword destinations without image upload or unrelated API',async({page})=>{
  let calls=0;await page.route('**/api/image-search',r=>r.fulfill({json:{enabled:true,providers:['Scrape.do','SerpApi']}}));await page.route('**/api/product-search?**',r=>{calls++;return r.fulfill({json:{enabled:false}})});await page.route('**/api/media-search?**',r=>{calls++;return r.fulfill({json:{enabled:true,items:[],providers:[]}})});
  await page.setViewportSize({width:1440,height:900});await page.goto(base);
- await expect(page.locator('[data-featured-platform]')).toHaveCount(5);await page.locator('[data-featured-platform="xiaohongshu"]').click();
+ await expect(page.locator('[data-featured-platform]')).toHaveCount(5);await page.locator('#platformKeywordMode').click();await page.locator('[data-featured-platform="xiaohongshu"]').click();
  await expect(page.locator('#keywordSearchPane')).toBeVisible();await expect(page.locator('#universalPlatform')).toHaveValue('xiaohongshu');
  await page.locator('#keywordQuery').fill('garden shed & patio');
  for(const [id,host] of [['xiaohongshu','www.xiaohongshu.com'],['douyin','www.douyin.com'],['pinterest','www.pinterest.com'],['pexels','www.pexels.com'],['pixabay','pixabay.com']]){

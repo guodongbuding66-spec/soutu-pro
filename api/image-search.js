@@ -1,3 +1,4 @@
+import {resolvePlatformScope,matchesPlatform,platformQuery} from '../lib/visual-platforms.js';
 import {reserveProviderCall} from '../lib/search-quota.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -23,21 +24,23 @@ const providers=()=>[
   {id:'scrapedo',label:'Scrape.do',key:process.env.SCRAPEDO_TOKEN?.trim()},
   {id:'serpapi',label:'SerpApi',key:process.env.SERPAPI_KEY?.trim()}
 ].filter(p=>p.key);
-function requestUrl(p,imageUrl){
+function requestUrl(p,imageUrl,scope){
   if(p.id==='scrapedo'){
     const url=new URL('https://api.scrape.do/plugin/google/lens');
     url.search=new URLSearchParams({token:p.key,url:imageUrl,type:'visual',hl:'en',gl:'us',safe:'active'});
+    if(scope)url.searchParams.set('q',platformQuery(scope));
     return url;
   }
   const url=new URL('https://serpapi.com/search.json');
   url.search=new URLSearchParams({engine:'google_lens',type:'visual_matches',url:imageUrl,api_key:p.key});
+  if(scope)url.searchParams.set('q',platformQuery(scope));
   return url;
 }
-function normalize(rows,p){
+function normalize(rows,p,scope){
   const seen=new Set(),items=[];
   for(const x of Array.isArray(rows)?rows:[]){
     if(!x||typeof x!=='object')continue;
-    const link=publicUrl(x.link);if(!link||seen.has(link))continue;
+    const link=publicUrl(x.link);if(!link||seen.has(link)||(scope&&!matchesPlatform(link,scope)))continue;
     seen.add(link);
     const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
     const thumbnail=publicUrl(x.thumbnail)||full;
@@ -62,6 +65,7 @@ export default async function handler(req,res){
   if(req.method==='GET')return send(res,200,{enabled:active.length>0,provider:'Google Lens',mode:'image',providers:active.map(p=>p.label),freePlans:{'Scrape.do':100,'SerpApi':250},applicationMonthlyBudget:{'Scrape.do':90,'SerpApi':220},budgetPeriod:'UTC calendar month'});
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
+  let ids,scope;try{const resolved=resolvePlatformScope(req.body);ids=resolved.ids;scope=resolved.domains}catch{return send(res,400,{enabled:false,code:'INVALID_PLATFORM',message:'请选择有效平台，联合检索最多 5 个。'})}const platform=ids.length===1?ids[0]:ids.length?'multi':'all';
   const preferred=req.body?.provider??'auto';
   if(!['auto','scrapedo','serpapi'].includes(preferred))return send(res,400,{enabled:false,code:'INVALID_PROVIDER',message:'不支持的视觉服务。'});
   const selected=preferred==='auto'?active:active.filter(p=>p.id===preferred);
@@ -74,7 +78,7 @@ export default async function handler(req,res){
     try{
       let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return send(res,503,{enabled:false,code:'QUOTA_STORE_UNAVAILABLE',message:'额度保护服务暂不可用，请使用外部搜索入口。'})}
       if(!budget.allowed)continue;
-      const response=await fetch(requestUrl(p,imageUrl),{signal,redirect:'error'});
+      const response=await fetch(requestUrl(p,imageUrl,scope),{signal,redirect:'error'});
       if(response.status===429)continue;
       if(!response.ok)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请检查配置或使用第三方引擎。'});
       const data=await response.json();
@@ -82,8 +86,8 @@ export default async function handler(req,res){
       const rows=p.id==='scrapedo'?data.visual_results:data.visual_matches;
       // A missing result array is a valid empty response for a completed search.
       if(!Array.isArray(rows)&&!data.search_parameters)return send(res,502,{enabled:false,code:'INVALID_PROVIDER_RESPONSE',message:'视觉服务返回格式异常，无法确认检索结果。'});
-      const items=normalize(rows,p);
-      return send(res,200,{enabled:true,mode:'image',provider:'Google Lens',apiProvider:p.label,items,total:items.length});
+      const items=normalize(rows,p,scope);
+      return send(res,200,{enabled:true,mode:'image',provider:'Google Lens',apiProvider:p.label,platform,platforms:ids,scopeMethod:scope?'image-plus-domain-refinement':'global-image',items,total:items.length});
     }catch{return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请稍后重试或打开搜索引擎。'})}
   }
   return send(res,429,{enabled:false,code:'IMAGE_SEARCH_QUOTA_EXHAUSTED',message:'站内检索额度或频率已达限制。请稍后重试，或使用免费的第三方搜图入口。'});
