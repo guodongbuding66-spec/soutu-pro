@@ -24,27 +24,28 @@ const providers=()=>[
   {id:'scrapedo',label:'Scrape.do',key:process.env.SCRAPEDO_TOKEN?.trim()},
   {id:'serpapi',label:'SerpApi',key:process.env.SERPAPI_KEY?.trim()}
 ].filter(p=>p.key);
-function requestUrl(p,imageUrl,scope){
+function requestUrl(p,imageUrl,scope,kind){
   if(p.id==='scrapedo'){
     const url=new URL('https://api.scrape.do/plugin/google/lens');
-    url.search=new URLSearchParams({token:p.key,url:imageUrl,type:'visual',hl:'en',gl:'us',safe:'active'});
-    if(scope)url.searchParams.set('q',platformQuery(scope));
+    url.search=new URLSearchParams({token:p.key,url:imageUrl,type:kind==='exact'?'exact':'visual',hl:'en',gl:'us',safe:'active'});
+    if(scope&&kind!=='exact')url.searchParams.set('q',platformQuery(scope));
     return url;
   }
   const url=new URL('https://serpapi.com/search.json');
-  url.search=new URLSearchParams({engine:'google_lens',type:'visual_matches',url:imageUrl,api_key:p.key});
-  if(scope)url.searchParams.set('q',platformQuery(scope));
+  url.search=new URLSearchParams({engine:'google_lens',type:kind==='exact'?'exact_matches':'visual_matches',url:imageUrl,api_key:p.key});
+  if(scope&&kind!=='exact')url.searchParams.set('q',platformQuery(scope));
   return url;
 }
-function normalize(rows,p,scope){
+function normalize(rows,p,scope,kind){
   const seen=new Set(),items=[];
   for(const x of Array.isArray(rows)?rows:[]){
     if(!x||typeof x!=='object')continue;
     const link=publicUrl(x.link);if(!link||seen.has(link)||(scope&&!matchesPlatform(link,scope)))continue;
     seen.add(link);
+    const width=x.image?.width??x.image_size?.width??x.actual_image_width,height=x.image?.height??x.image_size?.height??x.actual_image_height;
     const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
     const thumbnail=publicUrl(x.thumbnail)||full;
-    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:'visual',provider:p.label,observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(x.image?.width)&&x.image.width>0?{width:x.image.width}:{}), ...(Number.isSafeInteger(x.image?.height)&&x.image.height>0?{height:x.image.height}:{})});
+    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:kind,provider:p.label,providers:[p.label],observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(width)&&width>0?{width}:{}), ...(Number.isSafeInteger(height)&&height>0?{height}:{})});
     if(items.length>=60)break;
   }
   return items;
@@ -66,29 +67,52 @@ export default async function handler(req,res){
   if(req.method!=='POST')return send(res,405,{enabled:false,message:'Method not allowed'});
   if(!active.length)return send(res,200,{enabled:false,code:'IMAGE_SEARCH_NOT_CONFIGURED',message:'站内视觉检索尚未连接；管理员可配置 Scrape.do 或 SerpApi 免费账户。'});
   let ids,scope;try{const resolved=resolvePlatformScope(req.body);ids=resolved.ids;scope=resolved.domains}catch{return send(res,400,{enabled:false,code:'INVALID_PLATFORM',message:'请选择有效平台，联合检索最多 5 个。'})}const platform=ids.length===1?ids[0]:ids.length?'multi':'all';
+  const kind=req.body?.matchType??'visual';if(!['visual','exact'].includes(kind))return send(res,400,{enabled:false,code:'INVALID_MATCH_TYPE',message:'无效的匹配类型。'});
   const preferred=req.body?.provider??'auto';
-  if(!['auto','scrapedo','serpapi'].includes(preferred))return send(res,400,{enabled:false,code:'INVALID_PROVIDER',message:'不支持的视觉服务。'});
-  const selected=preferred==='auto'?active:active.filter(p=>p.id===preferred);
+  if(!['auto','scrapedo','serpapi','both'].includes(preferred))return send(res,400,{enabled:false,code:'INVALID_PROVIDER',message:'不支持的视觉服务。'});
+  const selected=['auto','both'].includes(preferred)?active:active.filter(p=>p.id===preferred);
+  if(preferred==='both'&&selected.length!==2)return send(res,503,{enabled:false,code:'PROVIDER_NOT_CONFIGURED',message:'双服务融合需要两个服务均已配置。'});
   if(!selected.length)return send(res,503,{enabled:false,code:'PROVIDER_NOT_CONFIGURED',message:'所选视觉服务尚未配置。'});
   let imageUrl;
   try{imageUrl=await validateImageUrl(req.body?.imageUrl)}catch{return send(res,400,{enabled:false,message:'请使用有效的公开图片链接。'})}
   if(!allowClient(req)){res.setHeader('Retry-After','60');return send(res,429,{enabled:false,code:'LOCAL_RATE_LIMIT',message:'检索过于频繁，请等待一分钟后重试。'})}
-  const signal=AbortSignal.timeout(20000);
-  for(const p of selected){
+  const signal=AbortSignal.timeout(kind==='exact'?42000:20000);
+  const scopeMethod=scope?(kind==='exact'?'exact-post-filter':'image-plus-domain-refinement'):'global-image';
+  async function attempt(p){
+    const base={provider:p.label,attempted:false,count:0};
+    let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return {...base,status:'quota-store-unavailable'}}
+    if(!budget.allowed)return {...base,status:'budget-exhausted'};
     try{
-      let budget;try{budget=await reserveProviderCall(p.id,req)}catch{return send(res,503,{enabled:false,code:'QUOTA_STORE_UNAVAILABLE',message:'额度保护服务暂不可用，请使用外部搜索入口。'})}
-      if(!budget.allowed)continue;
-      const response=await fetch(requestUrl(p,imageUrl,scope),{signal,redirect:'error'});
-      if(response.status===429)continue;
-      if(!response.ok)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请检查配置或使用第三方引擎。'});
+      const response=await fetch(requestUrl(p,imageUrl,scope,kind),{signal,redirect:'error'});
+      if(response.status===429||response.status===402)return {...base,attempted:true,status:'provider-quota'};
+      if(!response.ok)return {...base,attempted:true,status:'provider-error'};
       const data=await response.json();
-      if(!data||typeof data!=='object'||data.error)return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务返回异常，请重试或使用第三方引擎。'});
-      const rows=p.id==='scrapedo'?data.visual_results:data.visual_matches;
-      // A missing result array is a valid empty response for a completed search.
-      if(!Array.isArray(rows)&&!data.search_parameters)return send(res,502,{enabled:false,code:'INVALID_PROVIDER_RESPONSE',message:'视觉服务返回格式异常，无法确认检索结果。'});
-      const items=normalize(rows,p,scope);
-      return send(res,200,{enabled:true,mode:'image',provider:'Google Lens',apiProvider:p.label,platform,platforms:ids,scopeMethod:scope?'image-plus-domain-refinement':'global-image',items,total:items.length});
-    }catch{return send(res,502,{enabled:false,code:'PROVIDER_UNAVAILABLE',message:'视觉检索服务暂不可用，请稍后重试或打开搜索引擎。'})}
+      if(!data||typeof data!=='object'||data.error)return {...base,attempted:true,status:'provider-error'};
+      const rows=kind==='exact'?(p.id==='scrapedo'?data.exact_results:data.exact_matches):(p.id==='scrapedo'?data.visual_results:data.visual_matches);
+      if(!Array.isArray(rows)&&!data.search_parameters)return {...base,attempted:true,status:'invalid-response'};
+      const items=normalize(rows,p,scope,kind);
+      return {...base,attempted:true,status:'ok',count:items.length,items};
+    }catch{return {...base,attempted:true,status:'provider-error'}}
   }
-  return send(res,429,{enabled:false,code:'IMAGE_SEARCH_QUOTA_EXHAUSTED',message:'站内检索额度或频率已达限制。请稍后重试，或使用免费的第三方搜图入口。'});
+  const attempts=[];
+  if(preferred==='both')attempts.push(...await Promise.all(selected.map(attempt)));
+  else for(const p of selected){const a=await attempt(p);attempts.push(a);if(!['provider-quota','budget-exhausted'].includes(a.status))break}
+  const successful=attempts.filter(x=>x.status==='ok'),summary=attempts.map(({items,...x})=>x);
+  if(!successful.length){
+    const bad=attempts.find(x=>!['provider-quota','budget-exhausted'].includes(x.status));
+    const code=bad?.status==='quota-store-unavailable'?'QUOTA_STORE_UNAVAILABLE':bad?.status==='invalid-response'?'INVALID_PROVIDER_RESPONSE':bad?'PROVIDER_UNAVAILABLE':'IMAGE_SEARCH_QUOTA_EXHAUSTED';
+    return send(res,bad?.status==='quota-store-unavailable'?503:bad?502:429,{enabled:false,code,message:bad?'视觉检索服务暂不可用，请稍后重试或打开搜索引擎。':'站内检索额度或频率已达限制。',attempts:summary});
+  }
+  const merged=new Map();
+  for(const run of successful)for(const x of run.items){
+    const prior=merged.get(x.link);
+    if(!prior){merged.set(x.link,x);continue}
+    prior.providers=[...new Set([...prior.providers,...x.providers])];
+    if(!prior.thumbnail&&x.thumbnail)prior.thumbnail=x.thumbnail;
+    if(!prior.image&&x.image)prior.image=x.image;
+    if(!prior.providerDate&&x.providerDate)prior.providerDate=x.providerDate;
+    if(x.width&&x.height&&x.width*x.height>(prior.width||0)*(prior.height||0)){prior.width=x.width;prior.height=x.height}
+  }
+  const items=[...merged.values()].sort((a,b)=>b.providers.length-a.providers.length).slice(0,120);
+  return send(res,200,{enabled:true,mode:'image',matchType:kind,provider:'Google Lens',apiProvider:successful.length===2?'Scrape.do + SerpApi':successful[0].provider,platform,platforms:ids,scopeMethod,attempts:summary,partial:preferred==='both'&&successful.length<2,items,total:items.length});
 }
