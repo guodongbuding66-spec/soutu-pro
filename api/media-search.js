@@ -201,25 +201,27 @@ async function libraryCongress(q) {
   });
 }
 
-async function pixabay(q) {
-  const key = process.env.PIXABAY_API_KEY;
-  if (!key) return null;
-  const [images, videos] = await Promise.all([
-    jsonFetch(`https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=8&safesearch=true`),
-    jsonFetch(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=4&safesearch=true`)
-  ]);
-  return [
-    ...(images?.hits || []).map(p => item('Pixabay', {
-      type:'image', title:p.tags || `Image by ${p.user || 'Pixabay creator'}`,
-      link:p.pageURL, thumbnail:p.webformatURL || p.previewURL, author:p.user,
-      meta:{width:p.imageWidth,height:p.imageHeight,likes:p.likes,downloads:p.downloads}
-    })),
-    ...(videos?.hits || []).map(v => item('Pixabay', {
-      type:'video', title:v.tags || `Video by ${v.user || 'Pixabay creator'}`,
-      link:v.pageURL, thumbnail:v.videos?.tiny?.thumbnail || v.videos?.small?.thumbnail || '',
-      author:v.user, meta:{likes:v.likes,downloads:v.downloads,duration:v.duration}
-    }))
-  ];
+// Cache successful requests for 24h, coalescing identical concurrent requests.
+// No API keys or raw provider response URLs containing keys are returned.
+const pixabayCache=new Map(),PIXABAY_TTL=86400000;
+async function pixabayRequest(q,kind,language){
+ const key=process.env.PIXABAY_API_KEY;
+ const params=new URLSearchParams({q:q.slice(0,100),per_page:kind==='video'?'4':'8',safesearch:'true'});
+ if(['en','zh','de','fr','es','pt','ja','ko','it','ru','nl','pl','tr','cs','da','fi','hu','id','no','ro','sk','sv','th','vi'].includes(language))params.set('lang',language);
+ const cacheKey=kind+':'+params.toString(),old=pixabayCache.get(cacheKey),now=Date.now();
+ if(old&&old.expires>now)return old.promise;
+ for(const [k,v] of pixabayCache)if(v.expires<=now)pixabayCache.delete(k);
+ // Bound memory; CDN also caches complete successful Pixabay-only responses for 24h.
+ if(pixabayCache.size>=256)pixabayCache.delete(pixabayCache.keys().next().value);
+ const entry={expires:now+PIXABAY_TTL,promise:null};params.set('key',key);
+ entry.promise=jsonFetch('https://pixabay.com/api/'+(kind==='video'?'videos/':'')+'?'+params.toString()).then(data=>{if(!Array.isArray(data?.hits))throw Error('Invalid Pixabay response');return data.hits.map(p=>kind==='video'?item('Pixabay',{type:'video',title:p.tags||'Pixabay video',link:p.pageURL,thumbnail:p.videos?.tiny?.thumbnail||p.videos?.small?.thumbnail||'',author:p.user,meta:{width:p.videos?.medium?.width,height:p.videos?.medium?.height,duration:p.duration,license:'Pixabay Content License',keywords:String(p.tags||'').split(',')}}):item('Pixabay',{type:'image',title:p.tags||'Pixabay image',link:p.pageURL,thumbnail:p.webformatURL||p.previewURL,author:p.user,meta:{width:p.imageWidth,height:p.imageHeight,license:'Pixabay Content License',keywords:String(p.tags||'').split(',')}}))}).catch(e=>{if(pixabayCache.get(cacheKey)===entry)pixabayCache.delete(cacheKey);throw e});
+ pixabayCache.set(cacheKey,entry);return entry.promise;
+}
+async function pixabay(q,filters={}){
+ if(!process.env.PIXABAY_API_KEY)return null;
+ const kinds=filters.type==='image'?['image']:filters.type==='video'||(filters.type==='all'&&filters.mode==='video')?['video']:filters.type==='all'?['image','video']:[];
+ const results=await Promise.all(kinds.map(kind=>pixabayRequest(q,kind,filters.language)));
+ return results.flat();
 }
 
 async function youtube(q, filters={}) {
@@ -309,7 +311,7 @@ export default async function handler(req, res) {
   const time = cleanQuery(req.query?.time || 'all');
   const sinceMs = time === 'day' ? 86400000 : time === 'week' ? 604800000 : time === 'month' ? 2592000000 : time === 'year' ? 31536000000 : 0;
   const publishedAfter = sinceMs ? new Date(Date.now() - sinceMs).toISOString() : '';
-  const filters = {country, language, type, time, publishedAfter};
+  const filters = {country, language, type, time, publishedAfter,mode:cleanQuery(req.query?.mode||'all')};
   const requested = new Set(String(req.query?.providers || '').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
   const mode=cleanQuery(req.query?.mode||'all');
   const defaultNames=mode==='social'?['Mastodon','Bluesky']:mode==='video'?['YouTube','Pexels','Pixabay']:mode==='stock'?['Pexels','Pixabay']:['Openverse','Wikimedia Commons','Pexels','Unsplash','Pixabay','Flickr'];
@@ -329,11 +331,11 @@ export default async function handler(req, res) {
       }
       return {name, enabled:true, configured:true, items:items.filter(x=>x.link).slice(0,MAX_PER_PROVIDER)};
     } catch (error) {
-      return {name, enabled:false, configured:true, items:[], message:error?.name==='AbortError'?'Request timed out':String(error?.message || 'Provider error').slice(0,160)};
+      return {name, enabled:false, configured:true, items:[], message:error?.name==='AbortError'?'Request timed out':/^HTTP \d{3}$/.test(error?.message||'')?error.message:'Provider request failed'};
     }
   }));
   const items = settled.flatMap(x => x.items);
-  res.setHeader('Cache-Control','s-maxage=300, stale-while-revalidate=600');
+  res.setHeader('Cache-Control',settled.some(x=>!x.enabled&&x.configured)?'no-store':settled.length===1&&settled[0].name==='Pixabay'&&settled[0].enabled?'s-maxage=86400':'s-maxage=300, stale-while-revalidate=600');
   return res.status(200).json({
     enabled:true, mode:'keyword', query:q, filters, items,
     providers:settled.map(({items,...rest}) => ({...rest,count:items.length})),
