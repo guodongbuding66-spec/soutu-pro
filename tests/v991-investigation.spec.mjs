@@ -1,0 +1,16 @@
+import {test,expect} from '@playwright/test';import {coordinateFixture} from './crop-helpers.mjs';import fs from 'node:fs/promises';
+test.use({serviceWorkers:'block',reducedMotion:'reduce'});
+test('search advice applies exact mode only on explicit action without spending quota',async({page})=>{
+ let calls=0;await page.route('**/api/image-search',r=>{if(r.request().method()==='POST')calls++;return r.fulfill({json:{enabled:true,providers:['Scrape.do','SerpApi']}})});
+ await page.goto('http://127.0.0.1:4173');const png=await coordinateFixture(page,80,60);await page.locator('#fileInput').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+ await page.locator('[data-preset="source"]').click();await expect(page.locator('#searchAdviceTitle')).toContainText('原图溯源');await page.locator('#applySearchAdvice').click();await expect(page.locator('#visualMatchType')).toHaveValue('exact');expect(calls).toBe(0);
+ await page.locator('[data-preset="industrial"]').click();await page.locator('#applySearchAdvice').click();await expect(page.locator('#visualMatchType')).toHaveValue('visual');expect(calls).toBe(0);
+});
+test('visual evidence survives research import, reload and report exports',async({page})=>{
+ await page.route('**/api/image-search',r=>r.fulfill({json:r.request().method()==='GET'?{enabled:true,providers:['Scrape.do']}:{enabled:true,apiProvider:'Scrape.do',items:[{title:'=HYPERLINK("bad") <script>alert(1)</script>',link:'https://example.com/match',image:'https://example.com/full.png',matchType:'exact',providers:['Scrape.do'],providerEvidence:[{provider:'Scrape.do',matchType:'exact',reportedWidth:80,reportedHeight:60}]}]}}));
+ await page.goto('http://127.0.0.1:4173');const png=await coordinateFixture(page,80,60);await page.route('**/api/image-proxy?**',r=>r.fulfill({contentType:'image/png',body:png}));
+ await page.locator('#fileInput').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});await page.evaluate(()=>{window.SOUTU_BRIDGE.publicImageUrl=async()=> 'https://example.com/test.png'});await expect(page.locator('#imageAggregateBtn')).toBeEnabled();await page.locator('#visualMatchType').selectOption('exact');await page.locator('#imageAggregateBtn').click();await expect(page.locator('.image-result-card')).toHaveCount(1);await page.locator('#visualPixelCheck').click();await expect(page.locator('[data-pixel-status="equal"]')).toHaveCount(1);
+ for(const [id,kind] of [['visualExportCsv','csv'],['visualExportReport','html']]){const dl=page.waitForEvent('download');await page.locator('#'+id).click();const file=await (await dl).path(),body=await fs.readFile(file,'utf8');expect(body).toContain('解码像素一致');if(kind==='csv')expect(body).toContain("'=HYPERLINK");else{expect(body).toContain('&lt;script&gt;');expect(body).not.toContain('<script>alert');expect(body).not.toContain('<img')}}
+ await page.locator('#saveImageMatches').click();await expect(page.locator('.v9-visual-evidence')).toContainText('解码像素一致');
+ await page.reload();await page.locator('[data-nav="research"]').first().click();await expect(page.locator('.v9-visual-evidence')).toContainText('解码像素一致');await page.screenshot({path:'test-results/v991-research-evidence.png',fullPage:true});
+});

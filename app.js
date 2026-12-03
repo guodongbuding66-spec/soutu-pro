@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION='9.9.0';
+  const APP_VERSION='9.9.1';
 
   const MAX_FILE = 20 * 1024 * 1024;
   const MAX_BATCH = 50;
@@ -195,7 +195,7 @@
   async function removeSource(){await deleteTempLink();state.source=null;state.originalUrl=null;state.processedUrl=null;state.processedMeta=null;state.useProcessed=false;state.forceTempLink=false;state.cropMode=false;state.cropRect=null;clearAnalysis();els.uploader.classList.remove('hidden');els.workbench.classList.add('hidden');els.fileInput.value='';els.urlInput.value='';renderEngines();syncSearchButton();syncWorkbench()}
 
   function renderPresets(){const map={product:'shopping',source:'origin',hd:'expand',anime:'sparkles',industrial:'scan',all:'grid'};els.presetGrid.innerHTML=presets.map(p=>`<button class="preset-card ${state.preset===p.id?'active':''}" data-preset="${p.id}" aria-pressed="${state.preset===p.id}"><span class="preset-icon">${icon(map[p.id])}</span><span class="preset-check">${icon('check')}</span><strong>${p.title}</strong><span class="preset-desc">${p.desc}</span></button>`).join('')}
-  function choosePreset(id,announce=true){const p=presets.find(x=>x.id===id);if(!p)return;state.preset=id;state.selected=[...p.engines];if(announce)state.presetTouched=true;renderPresets();renderEngines();syncSearchButton();if(announce)toast(`已切换：${p.title}`,'搜索引擎选择已同步。','ok')}
+  function choosePreset(id,announce=true){const p=presets.find(x=>x.id===id);if(!p)return;state.preset=id;state.selected=[...p.engines];if(announce)state.presetTouched=true;renderPresets();renderEngines();syncSearchButton();if(announce)toast(`已切换：${p.title}`,'搜索引擎选择已同步。','ok');window.dispatchEvent(new CustomEvent('soutu:goal-changed'))}
 
   const engineTones={google:'google',bing:'bing',yandex:'yandex',tineye:'tineye','google-shopping':'google', 'bing-shopping':'bing',saucenao:'sauce',trace:'trace',ascii2d:'ascii',iqdb:'iqdb'};
   const groupMeta={
@@ -1210,6 +1210,7 @@ els.federatedSearchBtn.onclick=federatedProductSearch;if(els.supplierSearchBtn)e
   window.SOUTU_BRIDGE={
     source:()=>state.source?{...state.source,...activeImageMeta(),activeUrl:activeUrl()}:null,
     analysis:()=>JSON.parse(JSON.stringify(state.analysis||{})),
+    searchGoal:()=>state.preset,
     activeUrl:()=>activeUrl(),
     publicImageUrl:()=>ensurePublicUrl({silent:false}),
     blob:()=>blobFromActive(),
