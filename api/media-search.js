@@ -312,7 +312,7 @@ export default async function handler(req, res) {
   const filters = {country, language, type, time, publishedAfter};
   const requested = new Set(String(req.query?.providers || '').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
   const mode=cleanQuery(req.query?.mode||'all');
-  const defaultNames=mode==='social'?['Mastodon','Bluesky']:mode==='video'?['YouTube','Pexels','Pixabay']:['Openverse','Wikimedia Commons','Pexels','Unsplash','Pixabay','Flickr'];
+  const defaultNames=mode==='social'?['Mastodon','Bluesky']:mode==='video'?['YouTube','Pexels','Pixabay']:mode==='stock'?['Pexels','Pixabay']:['Openverse','Wikimedia Commons','Pexels','Unsplash','Pixabay','Flickr'];
   const selected = requested.size ? providers.filter(([name]) => requested.has(name.toLowerCase().replace(/\s+/g,'-')) || requested.has(name.toLowerCase())) : providers.filter(([name]) => defaultNames.includes(name));
   const settled = await Promise.all(selected.map(async ([name, fn, configured]) => {
     const enabled = configured();
