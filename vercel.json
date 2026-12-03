@@ -57,5 +57,10 @@
     }
   ],
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "functions": {
+    "api/image-search.js": {
+      "maxDuration": 60
+    }
+  }
 }
