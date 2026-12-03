@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const V9_VERSION = '9.9.0';
+  const V9_VERSION = '9.9.1';
   const KEYS = {
     results: 'soutu-pro-v9-results',
     watch: 'soutu-pro-v9-watch',
@@ -175,7 +175,7 @@
   function displayPrice(r){const value=String(r.price||r.product?.price||'').trim(),currency=String(r.product?.currency||'').trim();return value&&currency&&!value.toUpperCase().includes(currency.toUpperCase())?`${value} ${currency}`:value;}
   function resultPriceNumber(r){const raw=r.price||r.product?.price||'';const m=String(raw).replace(/,/g,'').match(/-?\d+(?:\.\d+)?/);return m?Number(m[0]):0;}
   function resultDate(r){const raw=r.date||r.published||r.capturedAt;const t=raw?Date.parse(raw)||Number(raw):0;return Number.isFinite(t)?t:0;}
-  function dedupeBasic(items){const seen=new Set();return items.filter(r=>{const k=`${canonicalUrl(r.url)}|${String(r.title||'').toLowerCase().replace(/\s+/g,' ').slice(0,120)}`;if(seen.has(k))return false;seen.add(k);return true;});}
+  function dedupeBasic(items){const seen=new Map(),out=[];for(const r of items){const k=`${canonicalUrl(r.url)}|${String(r.title||'').toLowerCase().replace(/\s+/g,' ').slice(0,120)}`;if(seen.has(k)){const first=seen.get(k);if(!first.visualEvidence&&r.visualEvidence)first.visualEvidence=r.visualEvidence;continue}seen.set(k,r);out.push(r)}return out;}
   function filteredResults(){
     let list=state.results.slice();const q=state.filter.toLowerCase().trim();
     if(q)list=list.filter(r=>productText(r).toLowerCase().includes(q)||(r.domain||'').toLowerCase().includes(q));
@@ -218,7 +218,7 @@
       <div class="v9-score-row"><span title="尚未计算时显示横线">${Number.isFinite(r.scores?.overall)?scorePct(r.scores.overall):'—'}<small>综合</small></span><span>${Number.isFinite(r.scores?.visual)?scorePct(r.scores.visual):'—'}<small>视觉</small></span><span>${Number.isFinite(r.scores?.structure)?scorePct(r.scores.structure):'—'}<small>结构</small></span></div>
       <p>${escapeHtml((r.snippet||[p.brand,p.sku,p.model].filter(Boolean).join(' · ')||'暂无摘要').slice(0,160))}</p>
       <div class="v9-result-meta">${(r.price||p.price)?`<strong>${escapeHtml(displayPrice(r))}</strong>`:''}${p.brand?`<span>${escapeHtml(p.brand)}</span>`:''}${p.sku?`<span>SKU ${escapeHtml(p.sku)}</span>`:''}${r.observedPrice?`<span class="warn">文本价格 ${escapeHtml(r.observedPrice)} · 待核对</span>`:''}${r.duplicateOf?'<span class="warn">疑似重复</span>':''}</div>
-      <div class="v9-labels"><button data-label="same" class="${label==='same'?'active':''}">完全同款</button><button data-label="similar" class="${label==='similar'?'active':''}">类似</button><button data-label="irrelevant" class="${label==='irrelevant'?'active':''}">不相关</button></div>
+      ${r.visualEvidence?`<p class="v9-visual-evidence">检索证据：${escapeHtml(r.visualEvidence.matchType==='exact'?'精确候选':'视觉候选')} · ${escapeHtml(r.visualEvidence.providers.join(' / ')||'服务未知')} · ${escapeHtml(({equal:'导入记录：解码像素一致',different:'解码像素不同',dimensions:'尺寸不同',unavailable:'无法核验'})[r.visualEvidence.pixelEvidence?.status]||'未核验像素')}${r.visualEvidence.archiveEvidence?' · 存档日期 '+escapeHtml(r.visualEvidence.archiveEvidence.date):''}</p>`:''}<div class="v9-labels"><button data-label="same" class="${label==='same'?'active':''}">完全同款</button><button data-label="similar" class="${label==='similar'?'active':''}">类似</button><button data-label="irrelevant" class="${label==='irrelevant'?'active':''}">不相关</button></div>
       <div class="v9-result-actions"><a href="${escapeHtml(r.url||'#')}" target="_blank" rel="noopener noreferrer">来源 ${icon('arrow-up-right')}</a><button data-action="compare">对比</button><button data-action="watch">追踪</button><button data-action="evidence">留证</button><button data-action="supplier">找供应商</button><button data-action="batch">加入批量</button><button data-action="remove">移除</button></div></div></article>`;
   }
 
@@ -434,7 +434,7 @@
     if(!Array.isArray(rows))return 0;
     const results=rows.filter(r=>r&&typeof r==='object').map((r,i)=>normalizeResult(r,payload,i)).filter(r=>r.url);
     if(!results.length)return 0;
-    if(options.mergeByUrl){for(const result of results){const index=state.results.findIndex(r=>canonicalUrl(r.url)===canonicalUrl(result.url));if(index>=0){const old=state.results[index];state.results[index]={...old,...result,id:old.id,manualLabel:old.manualLabel,product:{...old.product,...result.product}}}else state.results.unshift(result)}}
+    if(options.mergeByUrl){for(const result of results){const index=state.results.findIndex(r=>canonicalUrl(r.url)===canonicalUrl(result.url));if(index>=0){const old=state.results[index];state.results[index]={...old,...result,id:old.id,manualLabel:old.manualLabel,visualEvidence:result.visualEvidence||old.visualEvidence||null,product:{...old.product,...result.product}}}else state.results.unshift(result)}}
     else state.results=dedupeBasic([...results,...state.results]);
     state.results=state.results.slice(0,MAX_RESULTS);state.importedAt=Date.now();state.mode='results';state.filter='';state.domain='all';state.hideDuplicates=false;
     if(document.querySelector('#v9Filter'))document.querySelector('#v9Filter').value='';
@@ -447,7 +447,22 @@
   window.SOUTU_V9_EMBEDDING=url=>embedding(url);
   function importPendingUniversal(){try{const raw=localStorage.getItem('soutu-pro-v9-pending-import');if(!raw)return;localStorage.removeItem('soutu-pro-v9-pending-import');importPayload(JSON.parse(raw))}catch(e){console.warn('pending universal import invalid',e)}}
 
-  function normalizeResult(r,payload,i){const url=r.url||r.href||r.link||payload.pageUrl||r.image||r.thumbnail||'',rawImg=r.image||r.thumbnail||r.src||'',img=/^https?:/i.test(rawImg)?rawImg:'';return{id:r.id||uid(),title:r.title||r.alt||r.product?.name||`结果 ${i+1}`,url:/^https?:/i.test(url)?url:'',image:img,thumbnail:/^https?:/i.test(r.thumbnail||'')?r.thumbnail:img,domain:r.domain||domainOf(url),price:r.price||r.product?.price||'',snippet:r.snippet||r.text||'',engine:r.engine||payload.source||payload.engine||'',source:r.source||payload.pageTitle||'',date:r.date||r.publishedAt||r.published||'',query:r.query||payload.query||'',captureState:r.captureState||'import',observedPrice:r.observedPrice||'',priceSource:r.priceSource||'',capturedAt:r.capturedAt||payload.capturedAt||Date.now(),product:r.product||{},scores:r.scores||{},manualLabel:r.manualLabel||'',width:r.width||0,height:r.height||0};}
+  function normalizeVisualEvidence(value){
+    if(!value||typeof value!=='object')return null;
+    const url=x=>{try{const u=new URL(String(x||''));return /^https?:$/.test(u.protocol)&&!u.username&&!u.password&&u.href.length<=4096?u.href:''}catch{return ''}};
+    const label=x=>['Scrape.do','SerpApi'].includes(x)?x:'';
+    const num=x=>Number.isSafeInteger(x)&&x>0&&x<=100000?x:null;
+    const str=(x,n=80)=>typeof x==='string'?x.slice(0,n):'';
+    const kind=x=>x==='exact'?'exact':'visual';
+    const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/i.test(x)?x.toLowerCase():'';
+    const pixel=x=>x&&typeof x==='object'?{width:num(x.width),height:num(x.height),sha256:hash(x.sha256)}:null;
+    const p=value.pixelEvidence,a=value.archiveEvidence,l=value.localSimilarity;
+    const checked=p&&['equal','different','dimensions','unavailable'].includes(p.status)?{status:p.status,method:'decoded-rgba-sha256',reference:pixel(p.reference),candidate:pixel(p.candidate),fullImage:url(p.fullImage),checkedAt:str(p.checkedAt),reason:str(p.reason)}:null;
+    // Imported records cannot assert equality unless both fingerprints and dimensions support it.
+    if(checked?.status==='equal'&&(!checked.reference?.sha256||checked.reference.sha256!==checked.candidate?.sha256||!checked.reference.width||!checked.reference.height||checked.reference.width!==checked.candidate?.width||checked.reference.height!==checked.candidate?.height))checked.status='unavailable';
+    return {matchType:kind(value.matchType),providers:[...new Set((Array.isArray(value.providers)?value.providers:[]).map(label).filter(Boolean))],providerEvidence:(Array.isArray(value.providerEvidence)?value.providerEvidence:[]).slice(0,4).filter(x=>x&&label(x.provider)).map(x=>({provider:label(x.provider),matchType:kind(x.matchType),position:num(x.position),reportedWidth:num(x.reportedWidth),reportedHeight:num(x.reportedHeight),fullImage:url(x.fullImage),thumbnail:url(x.thumbnail),reportedDate:str(x.reportedDate)})),pixelEvidence:checked,archiveEvidence:a&&/^\d{14}$/.test(a.timestamp||'')?{timestamp:a.timestamp,date:str(a.date),url:url(a.url),source:'Internet Archive CDX'}:null,localSimilarity:l&&typeof l.score==='number'&&Number.isFinite(l.score)&&l.score>=-1&&l.score<=1?{method:'MobileNet feature cosine',score:l.score}:null,platforms:(Array.isArray(value.platforms)?value.platforms:[]).filter(x=>typeof x==='string'&&/^[a-z0-9-]{1,40}$/.test(x)).slice(0,5),scopeMethod:['global-image','exact-post-filter','image-plus-domain-refinement'].includes(value.scopeMethod)?value.scopeMethod:''};
+  }
+  function normalizeResult(r,payload,i){const url=r.url||r.href||r.link||payload.pageUrl||r.image||r.thumbnail||'',rawImg=r.image||r.thumbnail||r.src||'',img=/^https?:/i.test(rawImg)?rawImg:'';return{id:r.id||uid(),title:r.title||r.alt||r.product?.name||`结果 ${i+1}`,url:/^https?:/i.test(url)?url:'',image:img,thumbnail:/^https?:/i.test(r.thumbnail||'')?r.thumbnail:img,domain:r.domain||domainOf(url),price:r.price||r.product?.price||'',snippet:r.snippet||r.text||'',engine:r.engine||payload.source||payload.engine||'',source:r.source||payload.pageTitle||'',date:r.date||r.publishedAt||r.published||'',query:r.query||payload.query||'',captureState:r.captureState||'import',visualEvidence:normalizeVisualEvidence(r.visualEvidence),observedPrice:r.observedPrice||'',priceSource:r.priceSource||'',capturedAt:r.capturedAt||payload.capturedAt||Date.now(),product:r.product||{},scores:r.scores||{},manualLabel:r.manualLabel||'',width:r.width||0,height:r.height||0};}
   function decodeCollectorHash(){const h=location.hash||'';if(!h.startsWith('#collector='))return;try{let raw=h.slice(11).replace(/-/g,'+').replace(/_/g,'/');raw+='='.repeat((4-raw.length%4)%4);const bin=atob(raw),bytes=Uint8Array.from(bin,ch=>ch.charCodeAt(0)),json=new TextDecoder().decode(bytes);importPayload(JSON.parse(json));history.replaceState(null,'',location.pathname+location.search)}catch(e){console.warn('collector payload invalid',e)}}
 
   async function generateSlices(){const a=getAnalysis(),objects=a.objects||[];if(objects.length){await bridge()?.addDetectedObjects?.();return}const src=bridge()?.source?.();if(!src?.activeUrl)return bridge()?.toast?.('没有源图片','先上传图片。','error');try{const img=new Image();img.crossOrigin='anonymous';img.src=/^https?:/i.test(src.activeUrl)?proxyUrl(src.activeUrl):src.activeUrl;await img.decode();const specs=[[0,0,.5,.5],[.5,0,.5,.5],[0,.5,.5,.5],[.5,.5,.5,.5],[.2,.2,.6,.6]],files=[];for(let i=0;i<specs.length;i++){const [x,y,w,h]=specs[i],c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*w);c.height=Math.round(img.naturalHeight*h);c.getContext('2d').drawImage(img,img.naturalWidth*x,img.naturalHeight*y,img.naturalWidth*w,img.naturalHeight*h,0,0,c.width,c.height);const blob=await new Promise(res=>c.toBlob(res,'image/png'));files.push(new File([blob],`slice-${i+1}.png`,{type:'image/png'}))}await bridge()?.addBatch?.(files);bridge()?.setView?.('batch');}catch{bridge()?.toast?.('生成切片失败','请尝试本地文件。','error')}}
