@@ -4,7 +4,7 @@ test.use({serviceWorkers:'block',reducedMotion:'reduce'});
 const base='http://127.0.0.1:4173';
 test('global social directory filters, navigates and distinguishes indexed results',async({page})=>{
  let paid=0;await page.route('**/api/image-search',r=>r.fulfill({json:{enabled:true}}));await page.route('**/api/media-search?**',r=>{paid++;return r.fulfill({json:{enabled:true,items:[],providers:[]}})});
- await page.goto(base);await page.locator('#allSocialPlatforms summary').click();
+ await page.goto(base);await page.locator('#platformKeywordMode').click();await page.locator('#allSocialPlatforms summary').click();
  const catalog=await page.evaluate(()=>window.SOUTU_BRIDGE.platformCatalog());
  expect(catalog.length).toBe(60);expect(new Set(catalog.map(p=>p.id)).size).toBe(60);
  await expect(page.locator('[data-directory-platform]')).toHaveCount(60);
