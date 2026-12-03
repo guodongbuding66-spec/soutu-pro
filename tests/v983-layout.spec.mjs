@@ -41,3 +41,15 @@ test('footer stays in flow on small screens and all navigation pages',async({pag
   expect(v.footer).toBeGreaterThanOrEqual(v.main+v.scroll-1);expect(Math.abs(v.bottom-Math.max(v.view,v.doc))).toBeLessThanOrEqual(2);
  }
 });
+
+test('navigation animations never move the content over the normal-flow footer',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.setViewportSize({width:1440,height:1000});
+ await page.route('**/api/image-search',r=>r.fulfill({json:{enabled:true}}));
+ await page.goto(base);
+ for(const id of ['batch','projects','history','research','tips','search']){
+  await page.locator('[data-nav="'+id+'"]').first().click();
+  const frames=await page.evaluate(async()=>{const results=[];for(let i=0;i<12;i++){await new Promise(requestAnimationFrame);const main=document.querySelector('main.view-shell:not(.hidden)'),footer=document.querySelector('body>footer');results.push({gap:footer.getBoundingClientRect().top-main.getBoundingClientRect().bottom,transform:getComputedStyle(main).transform})}return results});
+  for(const frame of frames){expect(frame.gap).toBeGreaterThanOrEqual(-1);expect(frame.transform).toBe('none')}
+ }
+});
