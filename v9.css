@@ -46,3 +46,8 @@
   .v9-print-report table{width:100%;border-collapse:collapse;table-layout:fixed}.v9-print-report th,.v9-print-report td{padding:7px;border:1px solid #d9dde5;text-align:left;vertical-align:top;word-break:break-word}
   .v9-print-report th{background:#f5f6f8}.v9-print-report img{max-width:105px;max-height:80px;object-fit:contain}.v9-print-report small{color:#667085}
 }
+
+/* Mount comparison dialog outside animated views; keep its close button above navigation and within the viewport. */
+#v9CompareModal>.v9-compare-modal{display:flex;flex-direction:column;min-height:0;max-height:calc(100vh - 36px);max-height:calc(100dvh - 36px);overflow:hidden}
+#v9CompareModal .modal-head{flex:0 0 auto}
+#v9CompareBody{min-height:0;overflow:auto;overscroll-behavior:contain}
