@@ -45,7 +45,8 @@ function normalize(rows,p,scope,kind){
     const width=x.image?.width??x.image_size?.width??x.actual_image_width,height=x.image?.height??x.image_size?.height??x.actual_image_height;
     const full=typeof x.image==='string'?publicUrl(x.image):publicUrl(x.image?.link);
     const thumbnail=publicUrl(x.thumbnail)||full;
-    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:kind,provider:p.label,providers:[p.label],observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(width)&&width>0?{width}:{}), ...(Number.isSafeInteger(height)&&height>0?{height}:{})});
+    const evidence={provider:p.label,matchType:kind,position:Number.isSafeInteger(x.position)&&x.position>0?x.position:null,reportedWidth:Number.isSafeInteger(width)&&width>0?width:null,reportedHeight:Number.isSafeInteger(height)&&height>0?height:null,fullImage:full||null,thumbnail:thumbnail||null,reportedDate:typeof x.date==='string'?x.date.slice(0,80):null};
+    items.push({title:String(x.title||'图片来源').slice(0,240),link,thumbnail,source:String(x.source||x.domain||'').slice(0,120),matchType:kind,provider:p.label,providers:[p.label],providerEvidence:[evidence],observedAt:new Date().toISOString(),...(typeof x.date==='string'&&x.date.length<=80?{providerDate:x.date}:{}), ...(full?{image:full}:{}), ...(Number.isSafeInteger(width)&&width>0?{width}:{}), ...(Number.isSafeInteger(height)&&height>0?{height}:{})});
     if(items.length>=60)break;
   }
   return items;
@@ -107,11 +108,12 @@ export default async function handler(req,res){
   for(const run of successful)for(const x of run.items){
     const prior=merged.get(x.link);
     if(!prior){merged.set(x.link,x);continue}
-    prior.providers=[...new Set([...prior.providers,...x.providers])];
+    prior.providers=[...new Set([...prior.providers,...x.providers])];prior.providerEvidence.push(...x.providerEvidence);
     if(!prior.thumbnail&&x.thumbnail)prior.thumbnail=x.thumbnail;
-    if(!prior.image&&x.image)prior.image=x.image;
+    if(!prior.image&&x.image){prior.image=x.image;prior.width=x.width;prior.height=x.height}
     if(!prior.providerDate&&x.providerDate)prior.providerDate=x.providerDate;
-    if(x.width&&x.height&&x.width*x.height>(prior.width||0)*(prior.height||0)){prior.width=x.width;prior.height=x.height}
+    // Only combine dimensions if the same full image URL is evidenced, or neither provider supplied a full URL.
+    if((prior.image===x.image)&&x.width&&x.height&&x.width*x.height>(prior.width||0)*(prior.height||0)){prior.width=x.width;prior.height=x.height}
   }
   const items=[...merged.values()].sort((a,b)=>b.providers.length-a.providers.length).slice(0,120);
   return send(res,200,{enabled:true,mode:'image',matchType:kind,provider:'Google Lens',apiProvider:successful.length===2?'Scrape.do + SerpApi':successful[0].provider,platform,platforms:ids,scopeMethod,attempts:summary,partial:preferred==='both'&&successful.length<2,items,total:items.length});

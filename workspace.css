@@ -316,3 +316,5 @@ body:has(>main.view-shell)>footer>.footer-inner>div{min-width:0;flex-wrap:wrap;g
 .platform-scope-chips{display:flex;gap:5px;flex-wrap:wrap;flex-basis:100%}.platform-scope-chips[hidden]{display:none}.platform-scope-chip{padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--primary);font-size:11px;cursor:pointer}.visual-platform-counts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.platform-visual-controls button[aria-pressed=true]{border-color:var(--primary)}
 
 .visual-strategy-hint{margin:6px 0;color:var(--muted);font-size:11px;line-height:1.55}.search-workspace .search-actions{flex-wrap:wrap}.search-workspace .visual-provider-label{flex-shrink:0}.search-workspace #visualMatchType{max-width:130px}
+
+.pixel-evidence{font-size:11px;line-height:1.4;margin:4px 0;color:var(--muted);overflow-wrap:anywhere}.pixel-evidence[data-pixel-status="equal"]{color:var(--primary);font-weight:650}
