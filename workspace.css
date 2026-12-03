@@ -5,7 +5,7 @@
 .workspace-heading p{margin:0;color:var(--muted);font-size:14px}
 .workspace-local{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 .workspace-local svg{width:16px;height:16px;color:var(--success)}
-.workspace-layout{display:grid;grid-template-columns:344px minmax(0,1fr);gap:28px;align-items:start}
+.workspace-layout{display:grid;grid-template-columns:344px minmax(0,1fr);gap:28px;align-items:stretch}
 .source-card{width:100%;padding:16px;border-radius:16px;box-shadow:var(--shadow-xs);animation:none;position:relative;overflow:visible}
 .source-card .drop-zone{min-height:300px;padding:28px 16px;border-radius:10px}
 .source-card .drop-zone h2{font-size:19px}.source-card .drop-zone p{font-size:12px;line-height:1.8}
@@ -236,7 +236,7 @@
 .visual-layout-switch button[aria-pressed=true]{background:var(--primary-soft);color:var(--primary);font-weight:650}
 .visual-sort-label{display:flex;gap:4px;align-items:center;font-size:11px;color:var(--muted)}
 .visual-sort-label select{max-width:140px;padding:6px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;font-size:12px}
-@media(min-width:1101px) and (min-height:820px){.source-card:not(:has(#workbench:not(.hidden))){position:sticky;top:76px;max-height:calc(100dvh - 88px);overflow-y:auto;scrollbar-width:thin}}
+
 @media(max-width:1250px){.workspace-content .preset-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.workspace-content #engineGroups:not(.show-all){grid-template-columns:repeat(3,minmax(0,1fr))}.image-result-grid[data-layout="grid"]{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.workspace-content #engineGroups:not(.show-all){grid-template-columns:repeat(2,minmax(0,1fr))}.image-result-grid[data-layout="grid"],.image-result-grid[data-layout="compare"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.workspace-content{padding:12px}.source-card{position:static;overflow:visible;max-height:none}.workspace-content .preset-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.workspace-content .search-actions{flex-basis:100%;margin:0}.workspace-content #runSearch{flex:1 1 130px}.search-workspace .workspace-heading p{display:none}}
@@ -273,3 +273,35 @@ html:has(#imageStage.cropping){scroll-padding-top:12px}
 .visual-window-space{position:relative;width:100%}.visual-window-slice{position:absolute;left:0;right:0}.image-result-grid[data-virtualized="true"] .image-result-card{height:220px;margin-bottom:8px;content-visibility:visible;contain-intrinsic-size:none;overflow:hidden;box-sizing:border-box;align-items:start}.image-result-grid[data-virtualized="true"] .image-result-card h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.image-result-grid[data-virtualized="true"] .image-result-body{min-width:0;overflow-wrap:anywhere;padding:8px}.image-result-grid[data-virtualized="true"] .visual-provenance{gap:3px}.image-result-grid[data-virtualized="true"] .image-result-card>a:first-child{height:100%;max-height:220px}.image-result-grid[data-virtualized="true"] .image-result-card:focus-within{outline:2px solid var(--primary);outline-offset:-2px}
 
 .visual-provider-label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);flex:0 1 auto}.visual-provider-label select{max-width:122px;min-height:34px;padding:4px 6px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px}.quota-panel{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;background:var(--panel-subtle);padding:12px;font-size:12px}.quota-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.quota-panel h3{font-size:14px;margin:0}.quota-panel p,.quota-panel small{color:var(--muted);margin:5px 0}.quota-row{display:grid;gap:5px;margin:10px 0}.quota-row progress{width:100%;height:8px;accent-color:var(--primary)}@media(max-width:430px){.visual-provider-label{flex-basis:100%}.visual-provider-label select{max-width:none;flex:1}}
+
+/* V9.8.3: normal-flow sticky footer and a single responsive outer grid.
+   Never pin the footer over content. Desktop rails share the same grid row;
+   mobile keeps independent natural-height cards. */
+body:has(>main.view-shell){--shell-width:min(1640px,calc(100% - 64px));display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+body:has(>main.view-shell)>header.topbar{flex:0 0 auto}
+body:has(>main.view-shell)>main.view-shell{flex:1 0 auto;min-height:0;min-width:0}
+body:has(>main.view-shell)>main.view-shell.wrap,
+body:has(>main.view-shell)>.topbar>.wrap,
+body:has(>main.view-shell)>footer>.footer-inner{width:var(--shell-width)}
+body:has(>main.view-shell)>footer{flex:0 0 auto;margin-top:auto;width:100%}
+body:has(>main.view-shell)>footer>.footer-inner{min-height:54px;padding-block:8px;gap:8px 20px;flex-wrap:wrap}
+body:has(>main.view-shell)>footer>.footer-inner>div{min-width:0;flex-wrap:wrap;gap:5px 12px}
+#searchView:not(.hidden){display:flex;flex-direction:column;padding-bottom:24px}
+#searchView .workspace-layout{align-items:stretch;flex:1 0 auto}
+#searchView .workspace-layout>.source-card,
+#searchView .workspace-layout>.workspace-content{align-self:stretch;min-width:0;max-height:none;position:relative;overflow:visible}
+#searchView .source-card{display:flex;flex-direction:column}
+#searchView .source-card #uploader{display:flex;flex-direction:column;flex:1 0 auto}
+#searchView .source-card #uploader .drop-zone{flex:1 0 auto;min-height:188px}
+#searchView .source-card #uploader .privacy-note{margin-top:12px}
+@media(min-width:1800px){body:has(>main.view-shell){--shell-width:min(1800px,calc(100% - 96px))}}
+@media(max-width:1100px){body:has(>main.view-shell){--shell-width:calc(100% - 40px)}}
+@media(max-width:760px){
+ body:has(>main.view-shell){--shell-width:calc(100% - 28px)}
+ #searchView{padding-bottom:16px}
+ #searchView .workspace-layout{flex:0 0 auto}
+ #searchView .source-card #uploader{flex:0 0 auto}
+ #searchView .source-card #uploader .drop-zone{flex:0 0 auto;min-height:160px}
+ body:has(>main.view-shell)>footer>.footer-inner{min-height:0;justify-content:center;text-align:center;flex-direction:column;align-items:center;padding-block:10px}
+ body:has(>main.view-shell)>footer>.footer-inner>div{justify-content:center}
+}

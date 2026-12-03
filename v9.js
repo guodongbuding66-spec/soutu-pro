@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const V9_VERSION = '9.8.2';
+  const V9_VERSION = '9.8.3';
   const KEYS = {
     results: 'soutu-pro-v9-results',
     watch: 'soutu-pro-v9-watch',
@@ -502,6 +502,6 @@
   window.addEventListener('soutu:investigation-ready',()=>renderSource());
   window.addEventListener('storage',e=>{if(e.key===KEYS.evidence||e.key===KEYS.cases)refreshEvidence()});
 
-  function init(){if(!root())return;renderShell();bind();decodeCollectorHash();importPendingUniversal();render();window.addEventListener('soutu:source-changed',()=>{state.sourceFeatures=null;state.exif=null;state.results.forEach(result=>result.scores={});write(KEYS.results,state.results.slice(0,MAX_RESULTS).map(compactResult));renderSource();renderMetadata();renderBody()});window.addEventListener('soutu:analysis-changed',()=>{renderSource();renderMetadata()});}
+  function init(){if(!root())return;renderShell();const compareModal=document.querySelector('#v9CompareModal');if(compareModal)document.body.append(compareModal);bind();decodeCollectorHash();importPendingUniversal();render();window.addEventListener('soutu:source-changed',()=>{state.sourceFeatures=null;state.exif=null;state.results.forEach(result=>result.scores={});write(KEYS.results,state.results.slice(0,MAX_RESULTS).map(compactResult));renderSource();renderMetadata();renderBody()});window.addEventListener('soutu:analysis-changed',()=>{renderSource();renderMetadata()});}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
